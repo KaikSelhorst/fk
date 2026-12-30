@@ -550,9 +550,9 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       const goneOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NONE : sidesOf().gone(path));
       const usedOf = (path: string) => (whose ? (name: string) => sidesOf().used(path, name) : undefined);
       /** Warns of what a module still runs in the browser with a value that looks like a secret (see kept.ts). */
-      const sayKept = (code: string, source: string, path: string, loader: "tsx" | "ts" | "js") => {
+      const sayKept = (code: string, source: string, path: string, loader: "tsx" | "ts" | "js", shared: (() => string[])[]) => {
         if (!whose || path.startsWith(SRC + sep) || /[\\/]node_modules[\\/]/.test(path)) return;
-        for (const { line, as } of keptSecrets(code, source, loader, usedOf(path)!, (name) => sidesOf().ran(path, name))) {
+        for (const { line, as } of keptSecrets(code, source, loader, usedOf(path)!, (name) => sidesOf().ran(path, name), shared)) {
           const at = line === undefined ? "" : ` (line ${line})`;
           const message =
             as === "object"
@@ -616,11 +616,12 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         contents = fns.code;
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);
         const servers = goneOf(path);
-        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path), importedBy(path)), route);
+        const shared: (() => string[])[] = [];
+        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path), importedBy(path), shared), route);
         if (fns.trim) contents = checked(contents, path, true);
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
-        if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true), sayKept(contents, source, path, "tsx");
+        if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true), sayKept(contents, source, path, "tsx", shared);
         return { source, contents: whose && own ? forPage(contents, "tsx") : contents };
       };
       /** A .tsx/.jsx module, compiled. */
@@ -673,9 +674,10 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
         const servers = goneOf(path);
-        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), importedBy(path)), false, loader) : fns.code;
+        const shared: (() => string[])[] = [];
+        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), importedBy(path), shared), false, loader) : fns.code;
         if (fns.trim) contents = checked(contents, path, false);
-        if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader);
+        if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader, shared);
         return { source, contents: whose ? forPage(contents, loader) : contents };
       };
       /** A .ts/.js module of the app's. */

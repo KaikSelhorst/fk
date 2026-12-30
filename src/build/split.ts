@@ -212,7 +212,7 @@ export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<
 }
 
 /** Whether the masked code writes to `name` (`name = …`, `name += …`, `name++`): a local of that name too (a bigger part, never a broken one). */
-function assigned(m: string, name: string): boolean {
+export function assigned(m: string, name: string): boolean {
   const n = name.replace(/\$/g, "\\$");
   return new RegExp(`(?<![\\w$\\u0080-\\uffff.])${n}\\s*(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)?=(?![=>])|(?:\\+\\+|--)\\s*${n}(?![\\w$\\u0080-\\uffff])|(?<![\\w$\\u0080-\\uffff.])${n}\\s*(?:\\+\\+|--)`).test(m);
 }
@@ -1223,7 +1223,8 @@ export function pureExpr(code: string, m: string, from: number, to: number, pure
       const bo = t.indexOf("{", pe);
       if (pe < 0 || bo < 0) return false;
       const be = match(bo);
-      if (be < 0) return false;
+      // (`function () { … }()`: it runs)
+      if (be < 0 || /^\s*(?:\?\.\s*)?[(`]/.test(t.slice(be + 1))) return false;
       mark(i, be);
       i = be;
       continue;

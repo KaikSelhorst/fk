@@ -8,7 +8,7 @@ import { mask } from "./server-fns";
 import { EVAL, importsOf, scan, type Scan, statementOf } from "./split";
 
 /** What only a browser has. */
-const BROWSER = ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "customElements", "matchMedia"];
+export const BROWSER = ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "customElements", "matchMedia"];
 const PROBE = "fk:probe";
 
 /**
@@ -71,6 +71,11 @@ export function looksSecret(text: string, name: string): boolean {
   if (NAMED.test(name) || PASS.test(name)) return text.length >= 6;
   return text.length >= 16 && /^[\w\-+/=.:]+$/.test(text) && /\d/.test(text) && /[a-z]/i.test(text);
 }
+
+const TEXTS = /(["'`])([^"'`\s]{6,})\1/g;
+/** Whether the code has a text that looks like a secret, by itself or under the name it is given (`name`: of what it declares). */
+export const holdsSecret = (code: string, name = "") =>
+  HAS_SECRET.test(code) || [...code.matchAll(TEXTS)].some((x) => looksSecret(x[2]!, name) || looksSecret(x[2]!, /([\w$\u0080-\uffff]+)["']?\s*(?:\?\?=|\|\|=|[:=])\s*$/.exec(code.slice(Math.max(0, x.index - 60), x.index))?.[1] ?? ""));
 
 /**
  * Whether a data file's value looks like a secret: less does than in code (a file of texts has a `password`,
@@ -314,13 +319,14 @@ const HOST_KEY = /\b(?:host(?:name)?|port)\b/i;
 /**
  * The lines of `source` with such a value, in what `code` (the module as the browser gets it) runs as it loads:
  * its statements, the constants nothing uses, and the functions these call. `used`: whether the browser's code
- * imports an export; `ran`: whether what another module runs as it loads names it.
+ * imports an export; `ran`: whether what another module runs as it loads names it; `shared`: what a statement
+ * used on both sides, and uses on the page's only now that its arm for the server is out (see withoutServerOnly).
  *
  * And, in what the page's code uses, those of a token by its start, in any text, a function's too (`used`); and of a
  * URL with a password, a private key or a login's password in an object (`object`): a component that reads
  * `config.title` is sent all of `config`. Such a URL in a function, or alone, may be an example the page shows.
  */
-export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean, ran: (name: string) => boolean): Kept[] {
+export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean, ran: (name: string) => boolean, shared: (() => string[])[] = []): Kept[] {
   // (most modules have no such text: not read)
   let some = false;
   for (const x of code.matchAll(/(["'`])([^"'`\s]{6,})\1/g))
@@ -340,6 +346,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
   const { m, items, declared, exports, imports } = a;
   const runs = runsAtLoad(a, used);
   for (const [name, e] of exports) if (e.kind === "local" && ran(name)) runs.push(...(declared.get(e.local) ?? []));
+  for (const names of shared) for (const n of names()) runs.push(...(declared.get(n) ?? []));
   const mine = (n: string) => declared.has(n) || imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
   const seen = new Set<number>();
   const at = new Set<number>();

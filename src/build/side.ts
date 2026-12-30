@@ -84,7 +84,8 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
       if (!own("globalThis")) define[`globalThis.${n}`] = `$fk_${n}`;
     }
     const js = new Bun.Transpiler({ loader, define: { ...define, "process.env.NODE_ENV": "process.env.NODE_ENV" }, deadCodeElimination: false }).transformSync(as(`${text}\n`));
-    return (side: "page" | "server") => {
+    return (side?: "page" | "server") => {
+      if (side === undefined) return js;
       const there = side === "page";
       return js
         .replace(/(?<![\w$\u0080-\uffff.])Boolean\(/g, (all) => (own("Boolean") ? all : "!!("))
@@ -145,18 +146,35 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     return w;
   };
 
+  const answer = (from: number, to: number): boolean | undefined => {
+    try {
+      const [yes, no] = ["", "!"].map((not) => written(code.slice(from, to), m.slice(from, to), (e) => `if (${not}(${e})) $fk_arm();`));
+      const says = (side: "page" | "server") => (!folded(yes!(side)).includes("$fk_arm") ? false : !folded(no!(side)).includes("$fk_arm") ? true : undefined);
+      const page = says("page");
+      return page === undefined || page === says("server") ? undefined : page;
+    } catch {
+      return undefined;
+    }
+  };
+  /** (a statement's is asked more than once) */
+  const answers = new Map<string, boolean | undefined>();
+
   return {
     of,
-    /** What a question of the module's (`code` from `from` to `to`) answers in a page: undefined when it is not certain, or does not depend on the side. */
-    inPage(from: number, to: number): boolean | undefined {
+    /** What a page runs of a statement (`text`, and it masked), its constants' answers written in it wherever it asks, and `all` of it (undefined: it cannot be read). */
+    run(text: string, masked: string): { page: string; all: string } | undefined {
       try {
-        const [yes, no] = ["", "!"].map((not) => written(code.slice(from, to), m.slice(from, to), (e) => `if (${not}(${e})) $fk_arm();`));
-        const answer = (side: "page" | "server") => (!folded(yes!(side)).includes("$fk_arm") ? false : !folded(no!(side)).includes("$fk_arm") ? true : undefined);
-        const page = answer("page");
-        return page === undefined || page === answer("server") ? undefined : page;
+        const js = written(text, masked, (e) => e);
+        return { page: folded(js("page")), all: reached(js()) };
       } catch {
         return undefined;
       }
+    },
+    /** What a question of the module's (`code` from `from` to `to`) answers in a page: undefined when it is not certain, or does not depend on the side. */
+    inPage(from: number, to: number): boolean | undefined {
+      const at = `${from} ${to}`;
+      if (!answers.has(at)) answers.set(at, answer(from, to));
+      return answers.get(at);
     },
   };
 }
