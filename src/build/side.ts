@@ -119,7 +119,7 @@ function edited(code: string, edits: Edit[]): string {
   let [r, at] = ["", 0];
   for (const { from, to, by } of [...edits].sort((a, b) => a.from - b.from)) {
     // (a line break in it stays one)
-    (r += code.slice(at, from) + by + "\n".repeat(code.slice(from, to).split("\n").length - 1)), (at = to);
+    (r += code.slice(at, from) + by + "\n".repeat(Math.max(0, code.slice(from, to).split("\n").length - by.split("\n").length))), (at = to);
   }
   return r + code.slice(at);
 }
@@ -417,11 +417,18 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     asWindow(): string {
       if (own("window") || /(?<![\w$\u0080-\uffff.])var\s+window(?![\w$\u0080-\uffff])/.test(m)) return code;
       const edits = items.flatMap((it) => {
-        const tests = neverRun(m, doing(it), inPage, true)
+        const parts = neverRun(m, doing(it), inPage, true);
+        // (`const w = globalThis.window || db.x`: `w` is the window, and `db.x` is asked for)
+        const spare = parts.filter((part) => part.spare).map(({ range: [from, end] }) => {
+          const to = from + m.slice(from, end).trimEnd().length;
+          return { from, to, by: ` (typeof window === "undefined" ? (${code.slice(from, to).trim()}) : undefined)` };
+        });
+        const tests = parts
           .filter(({ by, range }) => by !== undefined && !ASKS.test(m.slice(...range)) && !does(...range) && !changing(m.slice(...range)))
           // (an `if`'s has its parentheses in it)
           .map(({ range: [from, to], by }) => ({ from, to, by: by!.startsWith("(") ? `(typeof window ${by!.includes("true") ? "!==" : "==="} "undefined")` : asked(by!.includes("true")) }));
-        return itsWindow(it, [...tests, ...uses(it).filter((u) => !tests.some((t) => t.from <= u.from && u.to <= t.to))]);
+        const its = [...tests, ...spare];
+        return itsWindow(it, [...its, ...uses(it).filter((u) => !its.some((t) => t.from <= u.from && u.to <= t.to))]);
       });
       return edited(code, edits);
     },

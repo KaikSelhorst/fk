@@ -800,6 +800,8 @@ export interface Part {
   value: boolean;
   /** what is written for it when it goes (a question's answer) */
   by?: string;
+  /** the `b` of an `a || b` that is `a` in a page (see isTest): the question is not answered in its place */
+  spare?: boolean;
 }
 
 /** What is written for a part that goes. */
@@ -863,7 +865,8 @@ export function serverArms(m: string, part: Part, asks: Asks, page = false): Goe
   const named = of.flatMap((o) => o?.named ?? []);
   // (`if (say() && isServer) db.on(…)`: a page says it; `if (say()) { if (isServer) db.on(…) }` too, where a question
   // takes out all that is the server's (#596). In `if (say()) db.on(…)` nothing tells that a page would)
-  const stays = (says !== undefined || (named.length === 0 && of.some((o) => o?.cut === true))) && asks.does(...x.test) && !asks.names(test, true) && !arms.some((arm) => throws(m, ...arm.range));
+  const kept = isTest(part, x, says) && !asks.names(test, false);
+  const stays = kept || (says !== undefined || (named.length === 0 && of.some((o) => o?.cut === true))) && asks.does(...x.test) && !asks.names(test, true) && !arms.some((arm) => throws(m, ...arm.range));
   // (an `else` that says it is the server's module: the page has nothing of it to stop for)
   if (!stays && arms.every((arm, i) => of[i]?.cut === true || throws(m, ...arm.range))) return { cut: true, named };
   const cut = of.flatMap((o, i) => (o === null ? [] : o.cut === true ? [arms[i]!] : o.cut));
@@ -872,13 +875,20 @@ export function serverArms(m: string, part: Part, asks: Asks, page = false): Goe
   return { cut: SERVER_ENV.test(codeOf(m, part, cut)) ? true : cut, named };
 }
 
+/**
+ * Whether what is kept of an `a || b`, or an `a && b`, is `a` itself in a page, which never runs `b`: the window, in
+ * `const w = globalThis.window || {}`, or a `0`, and not the yes or no that the question answers.
+ */
+const isTest = (part: Part, x: NonNullable<ReturnType<typeof armsOf>>, says: boolean | undefined) => part.value && x.values && x.arms.length === 1 && says !== undefined && x.when[0] !== says;
+
 /** The arms of a statement that a page never runs, by what its questions answer there; with those `questions` too. */
 export function neverRun(m: string, part: Part, answer: Asks["answer"], questions = false): Part[] {
   const x = armsOf(m, ...part.range);
   if (x === null) return [];
   const says = answer(...x.test);
-  const arms = x.arms.flatMap((range, i) => (says !== undefined && x.when[i] !== says ? [{ range, value: x.values }] : neverRun(m, { range, value: x.values }, answer, questions)));
-  return questions && says !== undefined ? [answered(x, says), ...arms] : arms;
+  const spare = isTest(part, x, says);
+  const arms = x.arms.flatMap((range, i) => (says !== undefined && x.when[i] !== says ? [{ range, value: x.values, ...(spare && { spare }) }] : neverRun(m, { range, value: x.values }, answer, questions)));
+  return questions && says !== undefined && !spare ? [answered(x, says), ...arms] : arms;
 }
 
 /** What a page may run of a statement, its questions aside. */
