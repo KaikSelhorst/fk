@@ -1733,7 +1733,7 @@ function formValue(el: MElement) {
     return set.call(el, k, v);
   };
   Object.defineProperty(el, "value", {
-    get: () => (shown() as any)?.value ?? "",
+    get: () => ((several() ? all()[0] : shown()) as any)?.value ?? "",
     set: (v: unknown) => {
       chosen = options().find((o) => (o as any).value === String(v)) ?? null;
     },
