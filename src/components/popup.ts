@@ -103,10 +103,12 @@ let placing = false;
 /**
  * `el` opens: the focus goes back, once it closes, to the button clicked to open it (of several, that one:
  * #605), else to what has the focus now (a context menu's area, a field a shortcut was pressed in), else
- * to a popover's button.
+ * to a popover's button. With the focus in one on its way out of the page: to what that one gives it back to.
  */
 function opened(el: Moving, t: Slot) {
-  const a = document.activeElement as HTMLElement | null;
+  let a = document.activeElement as HTMLElement | null;
+  const out = a?.closest<Moving>("[data-closing][data-leaving]");
+  if (out) a = backOf(out) ?? null;
   if (!el.contains(a)) el.$r = t.from ?? (a !== null && a !== document.body ? a : placing || el.localName === "dialog" ? undefined : el.$b);
   t.from = undefined;
 }
@@ -131,9 +133,9 @@ const undo = (r: unknown) => {
 /**
  * `el` closed once its exit ends: `data-closing` set, its `leave` played (any library's call, `el.animate()`),
  * and what it returns waited for (a promise, an Animation, a tween), with the animations that start with it
- * (`shown`: those that only start again as it is shown again for its exit).
+ * (`shown`: those that only start again as it is shown again for its exit). `kept`: its signal is on again.
  */
-function shut(el: Moving, s: State, value: unknown, done: () => void, shown: Animation[] = []) {
+function shut(el: Moving, kept: () => boolean, done: () => void, shown: Animation[] = []) {
   // closing already (its signal went on to another value): that exit closes it
   if (el.hasAttribute("data-closing")) return;
   const all = () => el.getAnimations({ subtree: true });
@@ -155,10 +157,37 @@ function shut(el: Moving, s: State, value: unknown, done: () => void, shown: Ani
     // opened again while it closed: it stays
     if (el.$x !== back) return;
     el.removeAttribute("data-closing");
-    if (!on(s, value, false)) done();
+    if (!kept()) done();
     back();
   };
   Promise.all([(r as Animation | null)?.finished ?? r, ...plays.filter((a) => $exits(a) && !shown.includes(a)).map((a) => a.finished)]).then(end, end);
+}
+
+/**
+ * `el`, open, goes from the page (`{open.value && <dialog modal={open} leave={fade}>}`): what removes an element plays its
+ * `leave` and waits for it (see $leave), so its exit is played there, `el` still open, as with no condition around it; or
+ * `later`, which keeps what lets it go. With no `leave`, or gone with what is around it, it is closed at once (`now`).
+ */
+function goes(el: Moving & { $w?: unknown[] }, now: () => void, later?: (end: () => void) => unknown) {
+  const l = el.$l;
+  if (!l || el.hasAttribute("data-closing")) return now();
+  // (a list's row, out of its place before this: its `leave` plays by now)
+  if (el.$w) return queueMicrotask(() => Promise.all(el.$w!).then(now, now));
+  let asked = false;
+  // gone with what is around it, it is out of the page by the time it is closed, and the focus that was in it on <body>
+  const had = el.contains((el.getRootNode() as Document).activeElement);
+  el.$l = () =>
+    new Promise<void>((end) => {
+      asked = true;
+      el.$l = l;
+      el.setAttribute("data-leaving", "");
+      later?.(end) || shut(el, () => false, () => (now(), end()));
+    });
+  queueMicrotask(() => {
+    if (asked) return;
+    now();
+    if (had && document.activeElement === document.body) backOf(el)?.focus({ preventScroll: true });
+  });
 }
 
 /**
@@ -219,13 +248,15 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
     if (on(s, value)) return show();
     if (!d.open) return;
     inside(d);
-    shut(d, s, value, () => d.close());
+    shut(d, () => on(s, value, false), () => d.close());
   });
-  onCleanup(() => d.open && d.close());
+  onCleanup(() => {
+    if (d.open) goes(d, () => d.close());
+  });
 }
 
 /** `popover={signal}` (compiled): a popover while the signal holds its `value`; a click outside and Esc turn it off. Any other value: the attribute. */
-export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
+export function $popover(el: Moving, s: unknown, value?: unknown) {
   if (typeof s !== "object" || s === null) {
     if (s != null && s !== false) el.setAttribute("popover", s === true ? "" : String(s));
     return;
@@ -240,8 +271,10 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   // follows at once, in the order the platform goes (toggle comes later, after the next one opened),
   // and the effect leaves it to the platform
   let platform = false;
-  // taken out of the page while open: hidden with no exit
+  // its cleanup run while open; hidden by the platform, its exit to come (`exit`), and what lets it go from the page then
   let gone = false;
+  let hid = false;
+  let left: (() => void) | undefined;
   // what it was shown from, its anchor (a browser without ToggleEvent's source: its button), for its exit
   let from: HTMLElement | undefined;
   (el as Moving).$p = () => put(st, value);
@@ -259,6 +292,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
     if ((e as ToggleEvent).newState === "open")
       (from = "source" in e ? ((e.source as HTMLElement) ?? undefined) : (t.from ?? (el as Moving).$b)), opened(el, t), on(st, value, false) || put(st, value), queueMicrotask(() => enter(el));
     else if (on(st, value, false)) {
+      hid = true;
       off(st, value);
       inside(el);
       // hidden by the platform (Esc, a click outside, hidePopover()): shown again before the page is drawn
@@ -266,12 +300,16 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
       // Once it is hidden: in a user's event the browser runs the microtasks after this listener, before
       // it hides it; then in the frame's callbacks, still before the page is drawn
       const exit = () => {
-        if (on(st, value, false) || !el.isConnected) return;
-        if (el.matches(":popover-open")) return void requestAnimationFrame(exit);
-        for (const p of document.querySelectorAll<HTMLElement>(":popover-open")) if (p.popover === "auto" && !p.contains(el)) return;
+        const end = left;
+        const kept = () => !end && on(st, value, false);
+        if (!kept() && el.isConnected && el.matches(":popover-open")) return void requestAnimationFrame(exit);
+        hid = false;
+        if (kept() || !el.isConnected) return;
+        for (const p of document.querySelectorAll<HTMLElement>(":popover-open")) if (p.popover === "auto" && !p.contains(el)) return end?.();
         // data-closing first: shown again for its exit, not opened; where it was (its anchor), the
         // focus left where it went (not taken by an autofocus in it)
         el.setAttribute("data-closing", "");
+        el.removeAttribute("data-leaving");
         const a = document.activeElement as HTMLElement | null;
         el.showPopover({ source: from });
         if (document.activeElement !== a) (document.activeElement as HTMLElement).blur(), a?.focus();
@@ -280,7 +318,8 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
         el.removeAttribute("data-closing");
         const shown = el.getAnimations({ subtree: true });
         for (const t of shown) (t as CSSTransition).transitionProperty && t.finish();
-        shut(el, st, value, hide, shown);
+        if (end) el.setAttribute("data-leaving", "");
+        shut(el, kept, () => (hide(), end?.()), shown);
       };
       queueMicrotask(exit);
     }
@@ -297,12 +336,16 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   };
   effect(() => {
     if (on(st, value)) platform || show();
-    else if (!platform && el.matches(":popover-open")) inside(el), shut(el, st, value, hide);
+    else if (!platform && el.matches(":popover-open")) inside(el), shut(el, () => on(st, value, false), hide);
   });
   onCleanup(() => {
-    if (!el.matches(":popover-open")) return;
+    // (a list takes its row from the page first: the browser hid it by then, with no event, #737)
+    if (!el.matches(":popover-open") && !hid && (el.isConnected || !on(st, value, false))) return;
     gone = true;
-    el.hidePopover();
+    // (it stays for its exit: no button's any more, or a click there would show it and not the one made in its place)
+    for (const [b] of t.buttons) if (b.popoverTargetElement === el) b.popoverTargetElement = null;
+    // (hidden by the platform: its exit played once it is shown again, by `exit`)
+    goes(el, hide, (end) => hid && (left = end));
     // the signal off, unless another popover of it was made in its place by this change (#353)
     queueMicrotask(() => t.el === el && on(st, value, false) && off(st, value));
   });
@@ -313,13 +356,23 @@ const reset = (e: Event) => {
   const el = e.target as HTMLElement;
   if ((e as ToggleEvent).newState !== "open" || placing || el.hasAttribute("data-closing")) return;
   el.removeEventListener("beforetoggle", reset);
-  el.style.position = el.style.margin = el.style.inset = "";
+  for (const k of ["position", "margin", "inset", "maxHeight", "boxSizing", "overflowY"] as const) el.style[k] = "";
 };
+
+/**
+ * A `contextmenu` event, with what the innermost area it came to does of it. Done from the window, the last it comes to:
+ * after the app's own handlers, delegated from the document. One that calls preventDefault() has a menu of its own (#608).
+ * One that stops the event keeps it from the window: done as soon as it has returned (a microtask, which the browser
+ * runs before the next listener).
+ */
+export type Asked = Event & { $area?: () => void };
+const answer = (e: Asked) => e.defaultPrevented || e.$area?.();
 
 /**
  * `contextmenu={signal}` (compiled; HTML's old attribute, a menu's id once): a right click, a long press,
  * the ContextMenu key or Shift+F10 in the element opens the menu (or popover) of the same signal and
- * `value` where the pointer is, kept on the screen; opened another way after, it is where its CSS puts it.
+ * `value` where the pointer is, kept on the screen (of areas one in another, the innermost's); opened
+ * another way after, it is where its CSS puts it.
  */
 export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
   if (tied(area, "contextmenu")) return;
@@ -340,9 +393,17 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
     held = true;
     for (const t of ends) document.addEventListener(t, up, true);
   });
-  area.addEventListener("contextmenu", (e) => {
-    if (t.el === undefined) return;
-    e.preventDefault();
+  area.addEventListener("contextmenu", (e: MouseEvent & Asked) => {
+    if (t.el === undefined || e.$area) return;
+    // (stopped already by another listener of the element, or on its way up)
+    const stopped = () => e.cancelBubble && queueMicrotask(() => answer(e));
+    for (const k of ["stopPropagation", "stopImmediatePropagation"] as const) {
+      const stop = e[k];
+      e[k] = () => (stop.call(e), stopped());
+    }
+    stopped();
+    // (the same function: there once, whatever the areas)
+    area.ownerDocument.defaultView?.addEventListener("contextmenu", answer);
     // from the keyboard, no pointer: under the focused element's corner
     let { clientX: x, clientY: y } = e;
     if (!x && !y) ({ left: x, bottom: y } = (e.target as Element).getBoundingClientRect());
@@ -352,22 +413,24 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
       t.el!.isConnected ? place(t.el!, x, y) : n === 4 ? (put(s, value), queueMicrotask(() => open(n - 1))) : n > 0 && queueMicrotask(() => open(n - 1));
     // fired as the button is pressed (Firefox, every browser on macOS and Linux, a long press): opened
     // once it is released (#129)
-    held ? (then = open) : open();
+    e.$area = () => (e.preventDefault(), held ? (then = open) : open());
   });
   const place = (el: HTMLElement, x: number, y: number) => {
     const st = el.style;
-    const at = (x: number, y: number) => (st.inset = `${y}px auto auto ${x}px`);
     st.position = "fixed";
     st.margin = "0";
-    at(x, y);
+    st.inset = "0 auto auto 0";
     el.addEventListener("beforetoggle", reset);
     placing = true;
     // open already (a right click does not close it): moved, a menu's focus given again (the click took it)
     if (on(s, value, false)) opened(el, t), (el as Moving).$f?.();
     put(s, value);
     placing = false;
-    // on the screen: moved back by what goes past its right or bottom edge
-    const r = el.getBoundingClientRect();
-    at(Math.max(0, Math.min(x, innerWidth - r.width)), Math.max(0, Math.min(y, innerHeight - r.height)));
+    // on the screen: taller than it, it scrolls; moved back by what goes past the right or bottom edge, in CSS, so
+    // it follows the window (#652). Its size as it is laid out, with no scale of its enter; in the px of its `zoom`
+    const z = (el as { currentCSSZoom?: number }).currentCSSZoom ?? 1;
+    if (el.offsetHeight * z > innerHeight) (st.maxHeight = "100%"), (st.boxSizing = "border-box"), (st.overflowY = "auto");
+    const at = (n: number, size: number) => `max(0px, min(${n / z}px, 100% - ${size}px))`;
+    st.inset = `${at(y, el.offsetHeight)} auto auto ${at(x, el.offsetWidth)}`;
   };
 }
