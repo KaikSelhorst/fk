@@ -474,6 +474,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
 - `listbox`: in a dialog written in a popover, choosing an option leaves both open. It closed the
   popover, and the dialog with it. (#734)
+- `tooltip`: a tip closes when a list in another order (a poll, a sort) takes its row from under
+  the pointer. It stayed shown over the page. (#732)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
