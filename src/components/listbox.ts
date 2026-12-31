@@ -4,6 +4,7 @@
 // a click or Enter chooses it and closes the popover it is in). fk gives the roles, aria-selected and
 // aria-activedescendant (a screen reader says the option while focus stays where it is), and scrolls
 // the active one into view.
+import type { Asked } from "./popup";
 import { effect, onCleanup } from "../reactive";
 import { across, click, idOf, later, listsOf, tied, unsent, type State } from "./shared";
 
@@ -132,7 +133,11 @@ export function $listbox(box: HTMLElement, s: State) {
       if (e.target !== box || e.button === 2 || e.ctrlKey || /touch|pen/.test((e as PointerEvent).pointerType) || o === undefined || !box.contains(o)) return;
       e.stopImmediatePropagation();
       const { left, bottom } = o.getBoundingClientRect();
-      if (!o.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: left, clientY: bottom }))) e.preventDefault();
+      const asked: Asked = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: left, clientY: bottom });
+      const free = o.dispatchEvent(asked);
+      // (an area not answered yet: a handler stopped the event, and its microtask is too late for the key's own)
+      if (free) asked.$area?.();
+      if (!free || asked.$area) e.preventDefault();
     },
     true,
   );

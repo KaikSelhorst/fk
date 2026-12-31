@@ -2,7 +2,7 @@
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
 import { document, fire, history, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { Dynamic, For, signal, type Signal } from "fk";
+import { Dynamic, For, onCleanup, onMount, render, signal, type Signal } from "fk";
 import { VirtualList } from "fk/virtual";
 
 const tick = () => new Promise((r) => setTimeout(r));
@@ -22,6 +22,9 @@ const page = async (code: () => unknown) => {
 const $ = (id: string): any => document.getElementById(id);
 const active = () => (document.activeElement as any).id || document.activeElement.localName;
 const shown = (id: string) => $(id).matches(":popover-open");
+/** Where a context menu's `inset` puts it, in a window of that size: "<top> <left>" (its limits are CSS, so it follows the window). */
+const placed = (id: string, w = innerWidth, h = innerHeight) =>
+  [...$(id).style.inset.matchAll(/max\(0px, min\((-?[\d.]+)px, 100% - ([\d.]+)px\)\)/g)].map(([, at, size], i) => Math.max(0, Math.min(+at, (i ? w : h) - +size))).join(" ");
 afterEach(async () => {
   stop?.();
   host?.remove();
@@ -1058,10 +1061,17 @@ describe.skipIf(!compiled)("components in the page", () => {
     await key("ArrowDown");
     const e = menuKey("files");
     await settle();
-    expect([e.defaultPrevented, menu.value, shown("mb"), $("mb").style.inset, active(), said.splice(0)]).toEqual([true, "b", true, "90px auto auto 40px", "delb", ["b", "main b"]]);
+    expect([e.defaultPrevented, menu.value, shown("mb"), placed("mb"), active(), said.splice(0)]).toEqual([true, "b", true, "90 40", "delb", ["b", "main b"]]);
     await key("Escape");
     await settle();
     expect([menu.value, active()]).toEqual([null, "files"]);
+    // a handler of its own that stops the event: the same
+    $("b").addEventListener("contextmenu", (e: Event) => e.stopPropagation(), { once: true });
+    expect(menuKey("files").defaultPrevented).toBe(true);
+    await settle();
+    expect([menu.value, shown("mb"), placed("mb")]).toEqual(["b", true, "90 40"]);
+    await key("Escape");
+    await settle();
     // on the list itself
     file.value = "c";
     menuKey("ws");
@@ -2922,6 +2932,117 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([file.value, edit.value]).toEqual([false, false]);
   });
 
+  test("context menu: of areas one in another, the innermost's; none where the app keeps the click with preventDefault() (#608)", async () => {
+    const folder = signal(false), file = signal<string | null>(null);
+    await page(() => (
+      <main>
+        <div id="area" contextmenu={folder}>
+          <div id="a" contextmenu={file} value="a">a.txt</div>
+          <p id="own" onContextMenu={(e) => e.preventDefault()}>its own menu</p>
+          <p id="plain">plain</p>
+        </div>
+        <div id="cm" menu={folder}><button id="new">New folder</button></div>
+        <div id="fm" menu={file} value="a"><button id="rename">Rename a.txt</button></div>
+      </main>
+    ));
+    const at = async (id: string) => {
+      const e = fire($(id), "contextmenu", { clientX: 40, clientY: 30, cancelable: true });
+      await settle();
+      const now = [id, folder.value, file.value, shown("cm"), shown("fm"), e.defaultPrevented];
+      await key("Escape");
+      await settle();
+      return now;
+    };
+    expect(await at("a")).toEqual(["a", false, "a", false, true, true]);
+    expect(await at("plain")).toEqual(["plain", true, null, true, false, true]);
+    expect(await at("own")).toEqual(["own", false, null, false, false, true]);
+    // stopped before it comes to an area, by an element's own listener: the platform's menu, none of fk's
+    $("plain").addEventListener("contextmenu", (e: Event) => e.stopPropagation());
+    expect(await at("plain")).toEqual(["plain", false, null, false, false, false]);
+  });
+
+  test("context menu: a handler that stops the event, wherever it is, leaves the area its menu; with preventDefault() beside it, none (#608)", async () => {
+    const folder = signal(false), file = signal<string | null>(null);
+    const got: string[] = [];
+    const stop = (e: Event) => (e.stopPropagation(), got.push((e.currentTarget as Element).id));
+    // (a library's, not fk's: on the element itself)
+    const own = (el: HTMLElement) => el.addEventListener("contextmenu", stop);
+    const both = (e: Event) => (e.stopPropagation(), e.preventDefault());
+    const Shadow = (p: { mode: "open" | "closed" }) => {
+      let host!: HTMLElement;
+      onMount(() => {
+        const root = host.attachShadow({ mode: p.mode });
+        onCleanup(render(() => <p contextmenu={file} value={p.mode} onContextMenu={stop}>in the root</p>, root as unknown as Element));
+        (host as any).inner = root.firstChild;
+      });
+      return <div id={p.mode} ref={(el) => (host = el)} />;
+    };
+    await page(() => (
+      <main id="up">
+        <div id="area" contextmenu={folder}>
+          <div id="a" contextmenu={file} value="a" onContextMenu={stop}>a.txt</div>
+          <div id="b" contextmenu={file} value="b" ref={own}>b.txt</div>
+          <div id="c" contextmenu={file} value="c" onContextMenu={both}>c.txt</div>
+          <p id="in" onContextMenu={stop}>in the area</p>
+          <p id="both" onContextMenu={both}>its own menu</p>
+        </div>
+        <section id="s" ref={own}><p id="d" contextmenu={file} value="d">in a section that stops it</p></section>
+        <Shadow mode="open" /><Shadow mode="closed" />
+        <div id="cm" menu={folder}><button>New folder</button></div>
+        {["a", "b", "c", "d", "open", "closed"].map((v) => <div id={"m-" + v} menu={file} value={v}><button>Rename</button></div>)}
+      </main>
+    ));
+    const at = async (id: string, el = $(id)) => {
+      got.length = 0;
+      const e = fire(el, "contextmenu", { clientX: 40, clientY: 30, cancelable: true, composed: true });
+      await settle();
+      const now = [id, folder.value, file.value, [...document.querySelectorAll("[role=menu]")].filter((m: any) => shown(m.id)).map((m) => m.id).join(), e.defaultPrevented, got.length];
+      await key("Escape");
+      await settle();
+      return now;
+    };
+    expect(await at("a")).toEqual(["a", false, "a", "m-a", true, 1]);
+    expect(await at("b")).toEqual(["b", false, "b", "m-b", true, 1]);
+    expect(await at("c")).toEqual(["c", false, null, "", true, 0]);
+    expect(await at("in")).toEqual(["in", true, null, "cm", true, 1]);
+    expect(await at("both")).toEqual(["both", false, null, "", true, 0]);
+    expect(await at("d")).toEqual(["d", false, "d", "m-d", true, 1]);
+    for (const mode of ["open", "closed"]) expect(await at(mode, $(mode).inner)).toEqual([mode, false, mode, "m-" + mode, true, 1]);
+  });
+
+  test("context menu: taller than the window it scrolls; under a CSS zoom it is where the pointer is; opened by its button, nothing of it is left (#652)", async () => {
+    const ctx = signal(false);
+    await page(() => (
+      <main>
+        <section id="area" contextmenu={ctx}>area</section>
+        <div id="cm" menu={ctx}><button id="rename">Rename</button></div>
+        <button id="b" opens={ctx}>More</button>
+      </main>
+    ));
+    const style = () => ["maxHeight", "boxSizing", "overflowY"].map((k) => $("cm").style[k] ?? "");
+    const open = async (clientX: number, clientY: number) => (fire($("area"), "contextmenu", { clientX, clientY, cancelable: true }), await settle());
+    Object.assign($("cm"), { offsetWidth: 100, offsetHeight: 300 });
+    await open(200, 100);
+    expect([placed("cm"), ...style()]).toEqual(["100 200", "", "", ""]);
+    await key("Escape");
+    await settle();
+    // the px written are multiplied by the zoom once more; its own size is in those px
+    $("cm").currentCSSZoom = 2;
+    await open(200, 100);
+    expect([placed("cm"), ...style()]).toEqual(["50 100", "", "", ""]);
+    await key("Escape");
+    await settle();
+    // 400 px at 2: past the 768 of the window
+    $("cm").offsetHeight = 400;
+    await open(200, 100);
+    expect(style()).toEqual(["100%", "border-box", "auto"]);
+    await key("Escape");
+    await settle();
+    await tap($("b"));
+    await settle();
+    expect([shown("cm"), $("cm").style.inset ?? "", ...style()]).toEqual([true, "", "", "", ""]);
+  });
+
   test("context menu: a right click opens the menu where the pointer is, its first item focused; closed, it is where its CSS puts it", async () => {
     const ctx = signal(false);
     await page(() => (
@@ -2939,29 +3060,33 @@ describe.skipIf(!compiled)("components in the page", () => {
     await settle();
     expect(e.defaultPrevented).toBe(true);
     expect([ctx.value, shown("cm"), active()]).toEqual([true, true, "rename"]);
-    expect([$("cm").style.position, $("cm").style.inset]).toEqual(["fixed", "30px auto auto 40px"]);
+    expect([$("cm").style.position, placed("cm")]).toEqual(["fixed", "30 40"]);
     await tap($("rename"));
     await settle();
     // closed: where it was (an exit may play there, #98); opened by its button after: no place of the
     // pointer's (the shim deletes a style property set to "", the browser reads "")
-    expect([ctx.value, shown("cm"), $("cm").style.inset]).toEqual([false, false, "30px auto auto 40px"]);
+    expect([ctx.value, shown("cm"), placed("cm")]).toEqual([false, false, "30 40"]);
     await tap($("b"));
     await settle();
     expect([shown("cm"), $("cm").style.position ?? "", $("cm").style.inset ?? ""]).toEqual([true, "", ""]);
     await tap($("b"));
     await settle();
     // near the window's corner (1024 × 768 in the shim), kept on the screen: moved back by its size
-    $("cm").getBoundingClientRect = () => ({ width: 100, height: 50 });
+    Object.assign($("cm"), { offsetWidth: 100, offsetHeight: 50 });
+    // (what a scale of its enter makes of it: no matter)
+    $("cm").getBoundingClientRect = () => ({ width: 80, height: 40 });
     fire($("area"), "contextmenu", { clientX: 1000, clientY: 760, cancelable: true });
     await settle();
-    expect($("cm").style.inset).toBe("718px auto auto 924px");
+    expect(placed("cm")).toBe("718 924");
+    // the window made narrower while it is open (#652)
+    expect(placed("cm", 400, 300)).toBe("250 300");
     await key("Escape");
     await settle();
     // from the keyboard (the ContextMenu key, Shift+F10: no pointer), under the focused element's corner
     $("area").getBoundingClientRect = () => ({ left: 8, bottom: 120 });
     fire($("area"), "contextmenu", { clientX: 0, clientY: 0, cancelable: true });
     await settle();
-    expect([shown("cm"), $("cm").style.inset]).toEqual([true, "120px auto auto 8px"]);
+    expect([shown("cm"), placed("cm")]).toEqual([true, "120 8"]);
   });
 
   test("context menu: a menu made only while open opens again where the pointer is, not its first, gone, element (#239)", async () => {
@@ -2986,7 +3111,7 @@ describe.skipIf(!compiled)("components in the page", () => {
     const e = fire($("area"), "contextmenu", { clientX: 40, clientY: 30, cancelable: true });
     await settle();
     expect(e.defaultPrevented).toBe(true);
-    expect([ctx.value, shown("cm"), active(), $("cm").style.inset]).toEqual([true, true, "rename", "30px auto auto 40px"]);
+    expect([ctx.value, shown("cm"), active(), placed("cm")]).toEqual([true, true, "rename", "30 40"]);
   });
 
   test("context menu: a right click opens it whether contextmenu fires as the button is pressed (Firefox, macOS, Linux) or released (Windows): the release's light dismiss does not close it (#129)", async () => {
@@ -3004,7 +3129,7 @@ describe.skipIf(!compiled)("components in the page", () => {
     for (const fires of ["down", "up"] as const) {
       const e = await rightClick($("area"), { clientX: 40, clientY: 30 }, fires);
       await settle();
-      expect([fires, e.defaultPrevented, ctx.value, shown("cm"), active(), $("cm").style.inset]).toEqual([fires, true, true, true, "rename", "30px auto auto 40px"]);
+      expect([fires, e.defaultPrevented, ctx.value, shown("cm"), active(), placed("cm")]).toEqual([fires, true, true, true, "rename", "30 40"]);
       await key("Escape");
       await settle();
       expect([ctx.value, shown("cm")]).toEqual([false, false]);
@@ -3028,10 +3153,10 @@ describe.skipIf(!compiled)("components in the page", () => {
     await settle();
     await key("Escape");
     await settle();
-    expect([ctx.value, shown("cm"), $("cm").hasAttribute("data-closing"), $("cm").style.inset]).toEqual([false, true, true, "30px auto auto 40px"]);
+    expect([ctx.value, shown("cm"), $("cm").hasAttribute("data-closing"), placed("cm")]).toEqual([false, true, true, "30 40"]);
     done();
     await settle();
-    expect([shown("cm"), $("cm").style.inset]).toEqual([false, "30px auto auto 40px"]);
+    expect([shown("cm"), placed("cm")]).toEqual([false, "30 40"]);
   });
 
   test("context menu: two areas of one menu, each placing it where the pointer is (found in Edge: the first's reset undid the second's place)", async () => {
@@ -3051,7 +3176,7 @@ describe.skipIf(!compiled)("components in the page", () => {
     await settle();
     fire($("a2"), "contextmenu", { clientX: 300, clientY: 200, cancelable: true });
     await settle();
-    expect([shown("cm"), $("cm").style.position, $("cm").style.inset]).toEqual([true, "fixed", "200px auto auto 300px"]);
+    expect([shown("cm"), $("cm").style.position, placed("cm")]).toEqual([true, "fixed", "200 300"]);
   });
 
   // found sweeping #125 for bugs: a menu or a submenu whose exit plays is closed, not open
@@ -3172,7 +3297,7 @@ describe.skipIf(!compiled)("components in the page", () => {
     (document.activeElement as unknown as HTMLElement).blur();
     fire($("area"), "contextmenu", { clientX: 200, clientY: 100, cancelable: true });
     await settle();
-    expect([shown("cm"), $("cm").style.inset, active()]).toEqual([true, "100px auto auto 200px", "rename"]);
+    expect([shown("cm"), placed("cm"), active()]).toEqual([true, "100 200", "rename"]);
   });
 
   test("given to a component whose element has a `ref` of its own, or that gives its button a tip: tied all the same, once the element has its id and the rest (#698)", async () => {

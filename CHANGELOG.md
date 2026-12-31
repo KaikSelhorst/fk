@@ -203,6 +203,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   after a write it showed the property's own when both were the same at first. (#400)
 - `fk check`: an import `fk/router` or `fk/routes` does not have is said with that
   name, not with a path in fk's source (`src/public/router.ts`).
+- `contextmenu`: of areas one in another, the innermost one's menu opens, not the outer
+  one's; an `onContextMenu` that calls `preventDefault()` keeps the menu closed. (#608)
+- `contextmenu`: a menu taller than the window scrolls, one open as the window changes size
+  stays in it, and under a CSS `zoom` it opens where the pointer is. (#652)
 - Sessions: with a store, a server function that returns right after
   `session().set()` or `update()` sends its cookie; it answered 500, and no one
   could sign in. (#481)
