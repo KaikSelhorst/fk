@@ -1204,6 +1204,13 @@ Five theories, each measured at its ceiling before any implementation.
   whose index changed write their item and position. Nothing is created or
   disposed while scrolling; the pool changes size only with the list or the
   viewport (ResizeObserver when `height` is left out).
+- **Since (#638, #639):** a row keeps its item while that one is in the
+  window (a map from row to index in place of the modulo), the row with the
+  focus out of it too, and the rows are in a `For`, in the list's order: the
+  one that changes ends is moved in the document, for Tab and screen readers.
+  Still one row changed per step. In one session, the step 177 to 195 µs
+  before, 265 to 287 after (Solid + solid-virtual: 545 to 585); +1 kB gzip
+  (`For`), 18 B in an app that has a list.
 - **Why `Index` and `$el`** rather than the prototype's hand-made rows: server
   rendering, hydration (the rows the server sent are taken over), store
   arrays and a pool that follows the list's length come with them, and

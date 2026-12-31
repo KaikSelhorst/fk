@@ -30,6 +30,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `modal`: a dialog opened from a submenu, a context menu, an item's `onClick` or a dialog
   that it takes the place of gives the focus back to what that was opened from; it was left
   on `<body>`. (#606)
+- Lists: a row that moves keeps the dialog, the menu or the popover open in it, and the
+  focus. The dialog stayed open but was not modal any more, a menu closed, and the focus was
+  lost on `<body>`. In a browser with no `moveBefore()`, it is as it was. (#602)
 - Components: a menu, a dialog, a popover, a context menu, a toast or a tab in a list's
   row goes with its row. Each was kept in memory, the menu's and the dialog's elements
   with it, for as long as the page was open: 5000 rows with a menu left 40,000 nodes. (#603)
@@ -43,6 +46,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the spread has as the event comes; a `ref` is called once. A spread that reads
   no signal is set as before. ~850 B gzip for an app with a live one, 15 B at most
   with plain ones only, 0 B with none. (#422)
+- `fk/virtual`: the focus stays on its item as the list scrolls. It went to the item that
+  took its place: on "Delete 3", a few Page Down and Enter deleted 27. The row with the
+  focus keeps its item, and what is typed in it, until the focus leaves it. (#639)
+- `fk/virtual`: the rows are in the document in the list's order. Tab left the list after
+  the first 12 rows of 200, and a screen reader read them mixed. (#638)
 - `fk/virtual`: a handler given to `VirtualList` as a live prop
   (`onClick={p.onClick}`) is attached; it was left out. (#422)
 - `fk build`: an app that imports CSS, or an image, builds again over its own
@@ -374,6 +382,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In Firefox, Back and Forward go to the page of the address at an entry the browser has lost
   (`navigation.currentEntry` is `null`), scrolled as it was left. The address changed and the page
   did not, and no link worked after it. (#709)
+- The same of an object in another (`config.side.isServer`), of a key asked as a text
+  (`env["isServer"]`), of one that is a function or a getter (`env.onServer()`), and of an object with
+  any type after it, or with a `...` before the key. A key given again by a name that is worked out
+  (`[name]: true`) no longer leaves out what the page asks for. (#678)
+- And of one with a type, a `!` or parentheses on it: `(env as any).isServer`, `env!.side!.isServer`.
+  `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
 
 ### Changed
 
