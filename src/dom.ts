@@ -2520,6 +2520,26 @@ export function Suspense(props: { fallback?: any; children?: any }) {
   return out;
 }
 
+/** Where each was scrolled, of what a Suspense took out of the page (see scrolls). */
+let scrolled: WeakMap<Element, ScrollToOptions> | undefined;
+
+/**
+ * Notes what is scrolled in the nodes `from` to `to`, as a Suspense takes them out of the page: there the browser puts
+ * it at its top, for good and with no event (a virtual list drew its rows where it was, out of view). `back`: puts it
+ * where it was, once they are in the page again (not yet, in a Suspense around that waits too: as that one is) (#752).
+ */
+function scrolls(from: Node, to: Node, back = false) {
+  if (!from.isConnected || (back && scrolled === undefined)) return;
+  const see = (e: Element) => {
+    const at = back && scrolled!.get(e);
+    if (at) e.scrollTo(at);
+    if (!back && (e.scrollTop || e.scrollLeft)) (scrolled ??= new WeakMap()).set(e, { top: e.scrollTop, left: e.scrollLeft, behavior: "instant" });
+    else scrolled?.delete(e);
+  };
+  for (let n: Node | null = from; n !== null; n = n === to ? null : n.nextSibling)
+    if (n.nodeType === 1) see(n as Element), (n as Element).querySelectorAll("*").forEach(see);
+}
+
 function suspense(props: { fallback?: any; children?: any }, b: Boundary) {
   // a fixed first node: whatever contains the boundary (a region, a list row)
   // keeps a reference to its first node, which must not be the fallback or
@@ -2561,6 +2581,7 @@ function suspense(props: { fallback?: any; children?: any }, b: Boundary) {
     if (waiting) {
       // keep the content (and its bindings) aside until the boundary is ready
       if (shown === true) {
+        scrolls(start, stop);
         for (let n: Node = start; ; ) {
           const next = n.nextSibling!;
           content.appendChild(n);
@@ -2572,6 +2593,7 @@ function suspense(props: { fallback?: any; children?: any }, b: Boundary) {
     } else {
       if (shown === false) fallback.hide(p);
       p.insertBefore(content, end);
+      scrolls(start, stop, true);
     }
     shown = !waiting;
   });
@@ -2666,6 +2688,7 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
   let at: Node = content;
   const place = (target: Node) => {
     if (target === at) return;
+    scrolls(only ?? start!, only ?? end!);
     at = target;
     $listenIn(target);
     if (only !== null) target.appendChild(only);
@@ -2676,6 +2699,7 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
         if (n === end) break;
         n = next!;
       }
+    scrolls(only ?? start!, only ?? end!, true);
   };
   const b = readContext(SuspenseContext);
   if (b === null && d?.get === undefined && !isSignal(m0)) place(first);

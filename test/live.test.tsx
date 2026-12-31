@@ -1,8 +1,8 @@
 // Every JSX expression stays live (compiled only: through the runtime, JSX is
 // plain JavaScript and `{x.value}` is read once).
-import { container } from "./dom-shim";
+import { container, document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { ErrorBoundary, For, Match, memo, onCleanup, render, resolve, resource, selector, signal, Suspense, Switch, type Children } from "fk";
+import { ErrorBoundary, For, Match, memo, onCleanup, Portal, render, resolve, resource, selector, signal, Suspense, Switch, type Children } from "fk";
 import { VirtualList } from "fk/virtual";
 
 const compiled = process.env.FK_COMPILE !== "0";
@@ -345,6 +345,96 @@ describe.skipIf(!compiled)("live expressions", () => {
     done({ name: "Ada" });
     await new Promise((r) => setTimeout(r, 0));
     expect(html(root)).toBe("<h1>Ada</h1><p>ready</p>");
+  });
+
+  test("a Suspense in another, both waiting again: what is scrolled in each is where it was, whichever is ready first (#752)", async () => {
+    for (const order of [["in", "out"], ["out", "in"]]) {
+      const root = document.body.appendChild(container() as any) as any;
+      const done: Record<string, (v: string) => void> = {};
+      const picked = signal(0);
+      const About = (p: { name: string }) => {
+        const text = resource(() => new Promise<string>((r) => (done[p.name] = r)));
+        return <p>{text.value}</p>;
+      };
+      const stop = render(
+        () => (
+          <Suspense fallback={<i>out</i>}>
+            <ul id="a"><li>a</li></ul>
+            {picked.value > 0 && <About name="out" />}
+            <Suspense fallback={<i>in</i>}>
+              <ul id="b"><li>b</li></ul>
+              {picked.value > 0 && <About name="in" />}
+            </Suspense>
+          </Suspense>
+        ),
+        root,
+      );
+      await new Promise((r) => setTimeout(r, 0));
+      const [a, b] = ["a", "b"].map((id) => (document as any).getElementById(id));
+      [a.scrollTop, b.scrollTop] = [30, 40];
+      picked.value = 1;
+      expect([html(root), a.scrollTop, b.scrollTop]).toEqual(["<i>out</i>", 0, 0]);
+      for (const name of order) {
+        done[name]!(name);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      expect([html(root), a.scrollTop, b.scrollTop]).toEqual(['<ul id="a"><li>a</li></ul><p>out</p><ul id="b"><li>b</li></ul><p>in</p>', 30, 40]);
+      stop();
+      root.remove();
+    }
+  });
+
+  test("what is scrolled in a Suspense, and in a Portal of it, is where it was once it has waited again: a list, a virtual one (#752)", async () => {
+    const root = document.body.appendChild(container() as any) as any;
+    const done: ((v: string) => void)[] = [];
+    const picked = signal(0);
+    const About = (p: { id: number }) => {
+      const text = resource(() => p.id, () => new Promise<string>((r) => done.push(r)));
+      return <p id="about">{text.value}</p>;
+    };
+    const stop = render(
+      () => (
+        <Suspense fallback={<i>loading</i>}>
+          <div id="log"><p>one</p></div>
+          <VirtualList id="users" each={Array.from({ length: 1000 }, (_, i) => `User ${i}`)} rowHeight={40} height={200}>
+            {(user) => <button>{user}</button>}
+          </VirtualList>
+          <Portal><aside id="drawer"><ul id="links"><li>a</li></ul></aside></Portal>
+          <section>{picked.value > 0 && <About id={picked.value} />}</section>
+        </Suspense>
+      ),
+      root,
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    const $ = (id: string) => (document as any).getElementById(id);
+    const list = $("users");
+    list.scrollTop = 4000;
+    fire(list, "scroll", { bubbles: false });
+    const rows = () => list.textContent;
+    const before = rows();
+    expect(before).toContain("User 101");
+    $("log").scrollTop = 30;
+    $("log").scrollLeft = 7;
+    $("links").scrollTop = 12;
+    const [log, links] = [$("log"), $("links")];
+    picked.value = 1;
+    expect([html(root), $("links"), list.scrollTop, log.scrollTop]).toEqual(["<i>loading</i>", null, 0, 0]);
+    done[0]!("About 1");
+    await new Promise((r) => setTimeout(r, 0));
+    expect($("about").textContent).toBe("About 1");
+    // at once, not sliding there
+    expect([list.scrollTop, rows(), log.scrollTop, log.scrollLeft, log.scrolledHow, links.scrollTop]).toEqual([4000, before, 30, 7, "instant", 12]);
+    // scrolled since, and waiting again: where it is now
+    log.scrollTop = log.scrollLeft = 0;
+    links.scrollTop = 20;
+    picked.value = 0;
+    picked.value = 2;
+    expect(html(root)).toBe("<i>loading</i>");
+    done[1]!("About 2");
+    await new Promise((r) => setTimeout(r, 0));
+    expect([list.scrollTop, log.scrollTop, log.scrollLeft, links.scrollTop]).toEqual([4000, 0, 0, 20]);
+    stop();
+    root.remove();
   });
 });
 

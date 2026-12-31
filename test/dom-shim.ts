@@ -212,6 +212,8 @@ class MNode {
     // a popover shown, taken out of the page: hidden, without its events; a modal dialog leaves the top
     // layer (no longer modal, still open), as the browser does
     for (const p of [...showing]) if (!p.isConnected) p.hide(false, false);
+    // what was scrolled in it is at its top, with no event (moveBefore() keeps it, #752)
+    for (const e of n.nodeType === 1 ? [n as any, ...n.querySelectorAll("*")] : []) if (e.scrollTop || e.scrollLeft) e.scrollTop = e.scrollLeft = 0;
     // (nor is it focused once it is put back)
     if (focused !== null && !focused.isConnected) focused = null;
     for (const t of [...topLayer]) if (t.modal && !t.isConnected) topLayer.splice(topLayer.indexOf(t), 1), (t.modal = false);
@@ -452,6 +454,12 @@ class MElement extends MNode {
   }
 
   // focus
+  scrollTop = 0;
+  scrollLeft = 0;
+  scrolledHow: string | undefined;
+  scrollTo(o: { top: number; left: number; behavior?: string }) {
+    if (this.isConnected) (this.scrollTop = o.top), (this.scrollLeft = o.left), (this.scrolledHow = o.behavior);
+  }
   focus(_?: { preventScroll?: boolean }) {
     if (focusable(this)) setFocus(this);
   }
