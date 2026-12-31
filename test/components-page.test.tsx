@@ -155,6 +155,66 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(active()).toBe("gamma");
   });
 
+  for (const how of ["as Firefox does, after", "as Chrome does, at once"])
+    test(`menu: an item disabled while it has the focus gives it to the menu: the keys go on from there, Esc closes it (the browser takes the focus from it ${how}, #706)`, async () => {
+      const [open, wrap, saving, gone] = [signal(false), signal(false), signal(false), signal(false)];
+      await page(() => (
+        <main>
+          <button id="view" opens={open}>View</button>
+          <div id="menu" menu={open}>
+            <button id="new">New</button>
+            {!gone.value && <button id="wrap" toggle={wrap} disabled={saving.value} onClick={() => ((saving.value = true), how.includes("Chrome") && $("wrap").blur())}>Wrap lines</button>}
+            <button id="full">Full screen</button>
+            <button id="close">Close</button>
+          </div>
+        </main>
+      ));
+      const save = async () => {
+        await tap($("view"));
+        await settle();
+        await key("ArrowDown");
+        expect(active()).toBe("wrap");
+        await tap($("wrap"));
+        await settle();
+        expect([wrap.value, open.value, active()]).toEqual([true, true, "menu"]);
+        wrap.value = false;
+      };
+      for (const [k, to] of [["ArrowDown", "full"], ["ArrowUp", "new"], ["c", "close"]] as const) {
+        await save();
+        await key(k);
+        expect([k, active()]).toEqual([k, to]);
+        await key("Escape");
+        await settle();
+        saving.value = false;
+        await settle();
+      }
+      // saved: enabled again, from the same item
+      await save();
+      saving.value = false;
+      await settle();
+      await key("ArrowDown");
+      expect(active()).toBe("full");
+      await key("Escape");
+      await settle();
+      // Esc from the menu itself
+      await save();
+      await key("Escape");
+      await settle();
+      expect([open.value, active()]).toEqual([false, "view"]);
+      saving.value = false;
+      // that item gone since: from the first, and from the last
+      for (const [k, to] of [["ArrowDown", "new"], ["ArrowUp", "close"]] as const) {
+        await save();
+        gone.value = true;
+        await settle();
+        await key(k);
+        expect([k, active()]).toEqual([k, to]);
+        await key("Escape");
+        saving.value = gone.value = false;
+        await settle();
+      }
+    });
+
   test("menu: a letter with Ctrl, Meta or Alt is the page's shortcut, not the menu's typeahead (#235)", async () => {
     const open = signal(false);
     await page(() => (
