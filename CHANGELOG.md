@@ -36,6 +36,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Components: a menu, a dialog, a popover, a context menu, a toast or a tab in a list's
   row goes with its row. Each was kept in memory, the menu's and the dialog's elements
   with it, for as long as the page was open: 5000 rows with a menu left 40,000 nodes. (#603)
+- `role="toolbar"`: a text field or a select in it is a stop of its own in the Tab order, and
+  the arrow keys go between the other controls; from the field, the keyboard could not get
+  to them. (#716)
+- `role="toolbar"`, `role="menubar"`: the controls of a dialog written in one (and of a popover,
+  in a menubar) are the dialog's: Tab goes through them. (#717)
 - Server: a carriage return in a text or an attribute (a `<textarea>`'s line
   breaks, sent as CRLF) is in the page as `&#13;`: the HTML parser dropped it,
   and hydration warned of a mismatch in `fk dev`. (#420)

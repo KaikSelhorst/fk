@@ -591,8 +591,11 @@ describe.skipIf(!compiled)("components in the page", () => {
     await key("Home");
     await key("ArrowRight");
     expect(active()).toBe("bold");
+    // a field keeps its arrows (the caret): past it, and Tab goes to it
     await key("ArrowRight");
-    // a field keeps its arrows (the caret)
+    expect(active()).toBe("italic");
+    await key("ArrowLeft");
+    expect(await tab()).toBe($("size"));
     await key("ArrowRight");
     expect(active()).toBe("size");
     expect(await tab()).toBe($("after"));
@@ -606,8 +609,85 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(undone.value).toBe(true);
     $("before").focus();
     expect(await tab()).toBe($("bold"));
+    expect(await tab()).toBe($("size"));
     expect(await tab()).toBe($("after"));
-    expect(await tab(true)).toBe($("bold"));
+  });
+
+  test("toolbar: a select or a text field in it is a stop of its own, first, between or last; every control is reached both ways (#716)", async () => {
+    await page(() => (
+      <main>
+        <button id="before">before</button>
+        <div role="toolbar"><button id="bold">B</button><select id="font"><option>Sans</option></select><button id="italic">I</button></div>
+        <button id="between">between</button>
+        <div role="toolbar"><input id="find" type="search" /><button id="next">Next</button><input id="all" type="checkbox" /><button id="close">Close</button><textarea id="note" /></div>
+        <button id="after">after</button>
+      </main>
+    ));
+    const walk = async (from: string, back: boolean) => {
+      $(from).focus();
+      const ids: string[] = [];
+      while (ids.length < 12 && !["before", "after"].includes(ids.at(-1)!)) ids.push(((await tab(back)) as any).id);
+      return ids.join(" ");
+    };
+    expect(await walk("before", false)).toBe("bold font between find next note after");
+    // the last control focused is the toolbar's stop, whatever fields the focus went through since
+    $("bold").focus();
+    await key("ArrowRight");
+    expect(active()).toBe("italic");
+    $("next").focus();
+    await key("ArrowRight");
+    expect(active()).toBe("all");
+    await key("End");
+    expect(active()).toBe("close");
+    expect(await walk("before", false)).toBe("font italic between find close note after");
+    expect(await walk("after", true)).toBe("note close find between italic font before");
+  });
+
+  test("toolbar, menubar: a dialog's controls in one are the dialog's, a popover's in a menubar the popover's (#717)", async () => {
+    const [link, about, tip] = [signal(false), signal(false), signal(false)];
+    await page(() => (
+      <main>
+        <div role="toolbar">
+          <button id="bold">B</button>
+          <button id="link" opens={link}>Link…</button>
+          <dialog id="d" modal={link}><input id="url" /><button id="cancel" closes={link}>Cancel</button><button id="insert" closes={link}>Insert</button></dialog>
+          <button id="undo">Undo</button>
+        </div>
+        <div role="menubar">
+          <button id="file">File</button>
+          <button id="open" opens={about}>About</button>
+          <dialog modal={about}><button id="ok" closes={about}>OK</button><button id="copy">Copy</button></dialog>
+          <button id="what" opens={tip}>What</button>
+          <div popover={tip}><button id="more">More</button></div>
+          <button id="help">Help</button>
+        </div>
+      </main>
+    ));
+    $("link").focus();
+    await key("Enter");
+    await settle();
+    expect(active()).toBe("url");
+    expect(await tab()).toBe($("cancel"));
+    // the arrows are not the toolbar's there
+    await key("ArrowRight");
+    expect(active()).toBe("cancel");
+    expect(await tab()).toBe($("insert"));
+    await key("Escape");
+    await settle();
+    expect(active()).toBe("link");
+    await key("ArrowRight");
+    expect(active()).toBe("undo");
+    expect(["file", "open", "ok", "copy", "what", "more", "help"].filter((id) => $(id).getAttribute("role") === "menuitem")).toEqual(["file", "open", "what", "help"]);
+    $("open").focus();
+    await key("Enter");
+    await settle();
+    expect(active()).toBe("ok");
+    expect(await tab()).toBe($("copy"));
+    await key("Escape");
+    await settle();
+    await key("ArrowRight");
+    await key("ArrowRight");
+    expect(active()).toBe("help");
   });
 
   test("a select: its button opens the list, focused; ↑ ↓ and letters move the choice; Enter chooses, closes, the focus back", async () => {
