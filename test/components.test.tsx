@@ -764,11 +764,8 @@ describe.skipIf(!compiled)("components", () => {
     expect(html).toContain('<button class="tab" type="button">Spread</button>');
     expect(html).toContain('<button class="tab" type="submit">Own type</button>');
     expect(html).toContain('<button type="button" aria-pressed="false">Two</button>');
-    // an option's too, on a button only (#695)
-    expect(html).toContain('<button type="button" role="option" aria-selected="false">Small</button>');
-    expect(html).toMatch(/<button(?=[^>]* type="submit")(?![^>]* type="button")[^>]* role="option" aria-selected="true"[^>]*>Large</);
-    expect(html).toContain('<button class="tab" type="button" role="option" aria-selected="false">Medium</button>');
-    expect(html).toContain('<li role="option" aria-selected="false">None</li>');
+    // not an option's: only the browser knows whether the form is its list's or in it, and with no script one in it is sent (#695)
+    expect(html).toContain('<button role="option" aria-selected="false">Small</button>');
   });
 
   test("the server writes the state: roles, the selected tab, the other panels hidden, the pressed button", async () => {

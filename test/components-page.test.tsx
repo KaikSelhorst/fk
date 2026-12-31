@@ -1653,6 +1653,38 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(types).toEqual(["delete button", "send submit", "named null", "to null", "other null", "link null", "late button", "small button", "large submit", "div null"]);
   });
 
+  test("menu, option: a button in a form of its own in the list sends it: in a menu, a submenu, a form around that one, a list of options; loaded and hydrated (#654, #695)", async () => {
+    const [more, sub, deep, far, inner] = [signal(false), signal(false), signal(false), signal(false), signal(false)];
+    const [size, city, none, late] = [signal("s"), signal<string | null>(null), signal<string | null>(null), signal(false)];
+    const Out = ({ id }: { id: string }) => <form class={"f-" + id}><button id={id}>Log out</button></form>;
+    const Sub = () => <div menu={deep}><button id="around">Log out</button></div>;
+    await page(() => (
+      <main>
+        <button id="m" opens={more}>⋯</button>
+        <div menu={more}>
+          <button id="plain">Profile</button>
+          <form><button id="own">Log out</button></form>
+          <Out id="comp" />
+          {late.value && <Out id="late" />}
+          <button opens={sub}>More</button>
+          <div menu={sub}><form><button id="insub">Log out</button></form></div>
+          <form><button opens={deep}>Around</button><Sub /></form>
+          <dialog><form><button opens={inner}>In a dialog</button><div menu={inner}><button id="indialog">Copy</button></div></form></dialog>
+        </div>
+        <form><button opens={far}>In a form</button><div menu={far}><button id="outer">Copy</button></div>
+          <ul listbox={size}><li><button id="small" option={size} value="s">S</button></li><li><button id="named" name="size" option={size} value="m">M</button></li></ul>
+          <div role="group"><button id="nolist" option={none} value="x">X</button></div></form>
+        <ul id="cities">{["rio", "sp"].map((v) => <li><form><button id={v} option={city} value={v}>{v}</button></form></li>)}</ul>
+        <ul listbox={size}><li><form><button id="big" option={size} value="l">L</button></form></li></ul>
+      </main>
+    ));
+    late.value = true;
+    await settle();
+    const of = (type: string | null, ...ids: string[]) => expect(ids.filter((id) => $(id).getAttribute("type") !== type)).toEqual([]);
+    of(null, "own", "comp", "late", "insub", "around", "rio", "sp", "big", "named");
+    of("button", "plain", "outer", "small", "indialog", "nolist");
+  });
+
   test("menu: a click outside leaves the focus where it went, not back on its button; Esc gives it back (found in Edge)", async () => {
     const open = signal(false);
     await page(() => (

@@ -86,6 +86,13 @@ export const across = (el: Element): [next: string, before: string] =>
 /** A button that submits no form, unless its type is written. */
 export const plain = (b: Element) => b.hasAttribute("type") || b.setAttribute("type", "button");
 
+/**
+ * An item of a menu, or an option, on a <button>: it does not send the form its list is in, and Enter in a field of that
+ * form does not choose it (#654, #695). One that is there to send a form stays as written: it has a type, a name, a
+ * `form` or a `formaction`, or its form is in the list (`<form action="/logout"><button>Log out</button></form>`).
+ */
+export const unsent = (i: Element, list: Element) => i.matches("button:not([name],[form],[formaction])") && !list.contains((i as HTMLButtonElement).form) && plain(i);
+
 /** The list fk gave a role to, per group of items; and the groups whose lists are found in the next microtask. */
 const made = new WeakMap<object, Element>();
 const due = new Set<object>();
@@ -99,7 +106,7 @@ const due = new Set<object>();
  * its items, a <li>, <ul> or <ol> gets role="none", so the list's children
  * are its items.
  */
-export const listsOf = (key: object, items: () => Iterable<Element>, role: string, then?: (list: Element) => void) =>
+export const listsOf = (key: object, items: () => Iterable<Element>, role: string, then?: (list: Element | null, item: Element) => void) =>
   due.has(key) ||
   (due.add(key),
   queueMicrotask(() => {
@@ -112,9 +119,9 @@ export const listsOf = (key: object, items: () => Iterable<Element>, role: strin
     if (common?.hasAttribute("role") === false) common.setAttribute("role", role), made.set(key, common);
     for (const i of all) {
       const list = i.parentElement!.closest(sel);
+      then?.(list, i);
       if (list === null) continue;
       for (let p = i.parentElement!; p !== list; p = p.parentElement!) /^(li|ul|ol)$/.test(p.localName) && !p.hasAttribute("role") && p.setAttribute("role", "none");
-      then?.(list);
     }
   }));
 

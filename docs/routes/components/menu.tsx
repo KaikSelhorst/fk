@@ -173,7 +173,7 @@ export default () => {
         </li>
         <li>
           <b>In a form</b>, an item does not send it: it gets <code>type="button"</code>, unless it has a <code>type</code>, a{" "}
-          <code>name</code>, a <code>form</code> or a <code>formaction</code>.
+          <code>name</code>, a <code>form</code> or a <code>formaction</code>, or a form of its own in the menu.
         </li>
       </ul>
 
