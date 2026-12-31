@@ -489,6 +489,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   or a popover open in it keeps its item too, as the list changes and as it scrolls. (#733)
 - Router: Back after a link to a `#section`, on a page reached by a link and not scrolled yet, goes
   back to its top. The page stayed at the section. (#753)
+- Forms: what is typed in a field tied to a signal stays while it is no number or date yet. `-5` typed
+  over `10` became `5`, `1e3` became `3`, and in Chrome a date was erased as its month was typed. (#767)
+- Forms: a `value` of `undefined` or `null` is none, as in the server's HTML: a checkbox sends `on`, a
+  `<select>` shows its first option, a `<progress>` is not known yet. It was `""`: the checkbox sent that,
+  and the select was blank and not sent. (#769)
+- A `<select>` with a computed `multiple` or `size`, made in the browser, has no option chosen, as the
+  server's: it had its first. (#769)
 - `modal`, `popover`, `menu`: one behind a condition on its own signal
   (`{open.value && <dialog modal={open} leave={fade}>}`) plays its `leave` as it closes, in
   JavaScript or in the CSS. It was gone at once, and Esc or a click outside threw. (#735)

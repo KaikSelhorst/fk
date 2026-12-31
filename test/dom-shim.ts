@@ -670,6 +670,7 @@ class MElement extends MNode {
     this.localName = namespaceURI === null ? tag.toLowerCase() : tag;
     if (/^(SELECT|OPTION|BUTTON|LI)$/.test(this.nodeName)) formValue(this);
     if (this.nodeName === "INPUT") rangeValue(this);
+    if (this.nodeName === "PROGRESS") Object.defineProperty(this, "value", { get: () => Number(this.getAttribute("value") ?? 0), set: (v: unknown) => this.setAttribute("value", String(Number(v))) });
     formDefault(this);
     const props: Record<string, string> = {};
     this.style = new Proxy(props, {
@@ -1641,7 +1642,9 @@ function formDefault(el: MElement) {
 
 /**
  * `value` of an <input type="range">, as browsers behave (measured in Chrome and Firefox): held to the min, max and
- * step it has as it is set, and again when one of them changes; what it was before is not kept.
+ * step it has as it is set, and again when one of them changes; what it was before is not kept. Of a number: "" while
+ * what is typed (`shown`) is none yet, and any write replaces what is shown. A checkbox's, a radio's and a button's is
+ * their attribute.
  */
 function rangeValue(el: MElement) {
   // (undefined: none given yet, the attribute's shows)
@@ -1653,7 +1656,15 @@ function rangeValue(el: MElement) {
     const n = v === "" ? (min + max) / 2 : Number(v);
     return String(Math.min(max, Math.max(min, min + Math.round((n - min) / step) * step)));
   };
-  Object.defineProperty(el, "value", { get: () => value ?? hold(el.getAttribute("value") ?? ""), set: (v: unknown) => (value = hold(String(v))) });
+  let shown: string | undefined;
+  const attribute = () => /^(checkbox|radio|submit|reset|button|hidden)$/.test(el.getAttribute("type") ?? "");
+  const number = (v: string) => (el.getAttribute("type") === "number" && !/^-?\d*\.?\d+(e-?\d+)?$/.test(v) ? "" : v);
+  Object.defineProperty(el, "value", {
+    get: () => (attribute() ? el.getAttribute("value") ?? (/^(checkbox|radio)$/.test(el.getAttribute("type")!) ? "on" : "") : value ?? hold(el.getAttribute("value") ?? "")),
+    set: (v: unknown) => (attribute() ? el.setAttribute("value", String(v)) : (value = shown = number(hold(String(v))))),
+  });
+  // what the reader sees; set: typed
+  Object.defineProperty(el, "shown", { get: () => shown ?? (el as any).value, set: (v: string) => ((shown = v), (value = number(v))) });
   Object.defineProperty(el, "type", { get: () => el.getAttribute("type") ?? "text", set: (v: unknown) => el.setAttribute("type", String(v)) });
   const changed = (el as any).attributeChanged;
   (el as any).attributeChanged = (k: string, old: string | null) => {
@@ -1706,11 +1717,20 @@ function formValue(el: MElement) {
     walk(el);
     return out;
   };
-  // (none chosen: the one written `selected`, or the first)
+  // (none chosen: the one written `selected`, or the first, of a list none)
+  const list = () => el.hasAttribute("multiple") || Number(el.getAttribute("size")) > 1;
   const shown = () => {
     const all = options();
     if (chosen && !all.includes(chosen)) chosen = undefined;
-    return chosen === undefined ? all.findLast((o) => o.hasAttribute("selected")) ?? all[0] : chosen ?? undefined;
+    return chosen === undefined ? all.findLast((o) => o.hasAttribute("selected")) ?? (list() ? undefined : all.find((o) => !o.hasAttribute("disabled"))) : chosen ?? undefined;
+  };
+  Object.defineProperty(el, "multiple", { get: () => el.hasAttribute("multiple") });
+  Object.defineProperty(el, "size", { get: () => Number(el.getAttribute("size") ?? 0) });
+  // a list by a `multiple` or `size` that comes after its options: the first one, shown by then, stays chosen
+  const set = el.setAttribute;
+  el.setAttribute = function (k: string, v: string) {
+    if (/^(multiple|size)$/.test(k) && !list() && !el.isConnected) chosen ??= shown() ?? undefined;
+    return set.call(el, k, v);
   };
   Object.defineProperty(el, "value", {
     get: () => (shown() as any)?.value ?? "",

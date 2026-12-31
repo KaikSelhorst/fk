@@ -1761,22 +1761,42 @@ function updateProperty(this: Binding<Record<string, unknown>>) {
 }
 
 function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
+  const none = value == null;
   // null: the property as the element starts (a media element's volume and rates 1, its pitch kept; its time not sought)
-  if (value == null) {
+  if (none) {
     if (key === "currentTime") return;
+    // (the attribute, which "" is not the same as: a checkbox with none is "on", an <option> its text)
+    if (key === "value" && valued(el)) return (el as unknown as Element).removeAttribute(key);
     value = key === "preservesPitch" ? true : key === "volume" || key.endsWith("aybackRate") ? 1 : "";
   }
   if (hy !== null && hy.stays(el as unknown as Element, key, value)) value = el[key];
-  else el[key] = value;
+  else if (key !== "value" || el.nodeName !== "INPUT" || !typing(el as unknown as HTMLInputElement, value)) el[key] = value;
   // a <select>'s value: kept, and set again when its children change (its options come
   // after it, load later, or are made again: the selected one gone, the browser picks the first)
   if (key === "value" && el.nodeName === "SELECT") {
     // the reader's pick replaces it (a change of options keeps their choice)
     if (!("$$value" in el)) (el as unknown as Element).addEventListener("change", picked);
     el.$$value = value === "" ? undefined : value;
+    // with no value given and no option of "", the first one, as in the server's HTML (which marks none)
+    const s = el as unknown as HTMLSelectElement;
+    if (none && s.selectedIndex < 0 && !listed(s)) s.selectedIndex = [...s.options].findIndex((o) => !o.matches(":disabled"));
   }
   else if (key === "value" && el.nodeName === "INPUT") hold(el, value);
 }
+
+/** Where `value` is the attribute, and none is not "": these elements, and an <input> of these types. */
+const valued = (el: Bag) => /^(?:LI|METER|OPTION|PROGRESS|checkbox|radio|submit|reset)$/.test((el.nodeName === "INPUT" ? el.type : el.nodeName) as string);
+
+/**
+ * Whether `value` is what the reader is typing in `el`. While that is no number or date yet ("-", "1e", the month's 0)
+ * the browser gives "", and what the app does with it comes back here: "" written again would empty the field.
+ */
+const typing = (el: HTMLInputElement, value: unknown) =>
+  // (NaN: a signal that holds `valueAsNumber`; it has 0 for "-0", on the way to -0.5)
+  (el.value === (Number.isNaN(value) ? "" : String(value)) || (value === 0 && el.value === "-0")) && (el.getRootNode() as Document).activeElement === el;
+
+/** Whether a <select> shows its options as a list, with none chosen until the reader does. */
+const listed = (el: HTMLSelectElement) => el.multiple || el.size > 1;
 
 /** Keeps what an <input> was given, and what the browser made of it (see setAttribute). */
 function hold(el: Bag, value: unknown) {
@@ -1802,12 +1822,14 @@ function asDefault(el: Bag, key: string, late = false) {
     const o = (el as unknown as HTMLSelectElement).selectedOptions[0];
     // (none yet: its options come after, see selectPending)
     el.$$due = o === undefined;
-    if (o !== undefined && hy === null) o.defaultSelected = true;
+    // (the first one, with no value given, is no default: the server marks none either)
+    if (o !== undefined && hy === null && (el.$$value !== undefined || o.value === "")) o.defaultSelected = true;
   } else if (hy !== null || el["$$default" + key]) return;
   else if (key === "checked") el.defaultChecked = el.checked;
   else if (key === "selected") el.defaultSelected = el.selected;
-  // (an <output>'s default is its text; an <input>'s value as it was given, which a range may hold only later)
-  else if (el.nodeName !== "OUTPUT") {
+  // (an <output>'s default is its text; an <input>'s value as it was given, which a range may hold only later; a
+  // checkbox's is the attribute already)
+  else if (el.nodeName !== "OUTPUT" && !valued(el)) {
     const v = String(el.$$value ?? el.value);
     if (v !== el.defaultValue) el.defaultValue = v;
   }
@@ -1846,6 +1868,11 @@ function setAttribute(el: Element, key: string, value: unknown) {
   if (again && (el as HTMLInputElement).type === "range") {
     (el as unknown as Bag).value = (el as unknown as Bag).$$value;
     hold(el as unknown as Bag, (el as unknown as Bag).$$value);
+  }
+  // a <select> being made whose options came before its `multiple` or `size`: the browser chose the first by then
+  if ((key === "multiple" || key === "size") && el.nodeName === "SELECT" && !el.isConnected) {
+    const s = el as HTMLSelectElement;
+    if (listed(s) && (el as unknown as Bag).$$value === undefined && ![...s.options].some((o) => o.defaultSelected)) s.selectedIndex = -1;
   }
 }
 
