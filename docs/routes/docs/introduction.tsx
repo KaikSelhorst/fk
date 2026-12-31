@@ -22,7 +22,7 @@ const Intro = () => (
     <p>It aims at three things at once, each measured against Solid, Svelte, Vue and React:</p>
     <ul class="points">
       <li>
-        <b>Light.</b> A whole app of 1,000 rows is 8 kB gzip, framework included. What an app does not use is not in its bundle: the router, the
+        <b>Light.</b> A whole app of 1,000 rows is 10.5 kB gzip, framework included. What an app does not use is not in its bundle: the router, the
         server, stores and head tags are each paid only when used.
       </li>
       <li>
