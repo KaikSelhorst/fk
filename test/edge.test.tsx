@@ -1201,6 +1201,16 @@ describe("select value", () => {
     expect(value(root)).toBe("a");
   });
 
+  test("a value that goes back to none: the option of \"\" when there is one, else the first (#769)", () => {
+    const v = signal<string | undefined>("b");
+    const root = container();
+    render(<div><select value={v}><option value="a">A</option><option value="b">B</option></select><select value={v}><option value="b">B</option><option value="">None</option></select></div>, root);
+    const values = () => [...root.querySelectorAll("select")].map((el) => el.value);
+    expect(values()).toEqual(["b", "b"]);
+    v.value = undefined;
+    expect(values()).toEqual(["a", ""]);
+  });
+
   test("a value set while its option exists is not set again when options change (the user's choice stays)", () => {
     const opts = signal(["a", "b"]);
     const root = container();

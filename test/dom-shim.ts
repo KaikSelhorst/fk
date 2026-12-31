@@ -670,6 +670,7 @@ class MElement extends MNode {
     this.localName = namespaceURI === null ? tag.toLowerCase() : tag;
     if (/^(SELECT|OPTION|BUTTON|LI)$/.test(this.nodeName)) formValue(this);
     if (this.nodeName === "INPUT") rangeValue(this);
+    if (this.nodeName === "PROGRESS") Object.defineProperty(this, "value", { get: () => Number(this.getAttribute("value") ?? 0), set: (v: unknown) => this.setAttribute("value", String(Number(v))) });
     formDefault(this);
     const props: Record<string, string> = {};
     this.style = new Proxy(props, {
@@ -1641,7 +1642,9 @@ function formDefault(el: MElement) {
 
 /**
  * `value` of an <input type="range">, as browsers behave (measured in Chrome and Firefox): held to the min, max and
- * step it has as it is set, and again when one of them changes; what it was before is not kept.
+ * step it has as it is set, and again when one of them changes; what it was before is not kept. Of a number: "" while
+ * what is typed (`shown`) is none yet, and any write replaces what is shown. A checkbox's, a radio's and a button's is
+ * their attribute.
  */
 function rangeValue(el: MElement) {
   // (undefined: none given yet, the attribute's shows)
@@ -1653,7 +1656,15 @@ function rangeValue(el: MElement) {
     const n = v === "" ? (min + max) / 2 : Number(v);
     return String(Math.min(max, Math.max(min, min + Math.round((n - min) / step) * step)));
   };
-  Object.defineProperty(el, "value", { get: () => value ?? hold(el.getAttribute("value") ?? ""), set: (v: unknown) => (value = hold(String(v))) });
+  let shown: string | undefined;
+  const attribute = () => /^(checkbox|radio|submit|reset|button|hidden)$/.test(el.getAttribute("type") ?? "");
+  const number = (v: string) => (el.getAttribute("type") === "number" && !/^-?\d*\.?\d+(e-?\d+)?$/.test(v) ? "" : v);
+  Object.defineProperty(el, "value", {
+    get: () => (attribute() ? el.getAttribute("value") ?? (/^(checkbox|radio)$/.test(el.getAttribute("type")!) ? "on" : "") : value ?? hold(el.getAttribute("value") ?? "")),
+    set: (v: unknown) => (attribute() ? el.setAttribute("value", String(v)) : (value = shown = number(hold(String(v))))),
+  });
+  // what the reader sees; set: typed
+  Object.defineProperty(el, "shown", { get: () => shown ?? (el as any).value, set: (v: string) => ((shown = v), (value = number(v))) });
   Object.defineProperty(el, "type", { get: () => el.getAttribute("type") ?? "text", set: (v: unknown) => el.setAttribute("type", String(v)) });
   const changed = (el as any).attributeChanged;
   (el as any).attributeChanged = (k: string, old: string | null) => {
@@ -1691,7 +1702,7 @@ function formValue(el: MElement) {
       set: (v: unknown) => {
         const s = select();
         if (s === null) (el as any).picked = v === true;
-        else if (v === true) s.selectedIndex = s.options.indexOf(el);
+        else s.pick(el, v === true);
       },
     });
     return;
@@ -1706,26 +1717,45 @@ function formValue(el: MElement) {
     walk(el);
     return out;
   };
-  // (none chosen: the one written `selected`, or the first)
+  // (none chosen: the one written `selected`, or the first, of a list none)
+  const list = () => el.hasAttribute("multiple") || Number(el.getAttribute("size")) > 1;
   const shown = () => {
     const all = options();
     if (chosen && !all.includes(chosen)) chosen = undefined;
-    return chosen === undefined ? all.findLast((o) => o.hasAttribute("selected")) ?? all[0] : chosen ?? undefined;
+    return chosen === undefined ? all.findLast((o) => o.hasAttribute("selected")) ?? (list() ? undefined : all.find((o) => !o.hasAttribute("disabled"))) : chosen ?? undefined;
+  };
+  Object.defineProperty(el, "multiple", { get: () => el.hasAttribute("multiple") });
+  Object.defineProperty(el, "size", { get: () => Number(el.getAttribute("size") ?? 0) });
+  // a list by a `multiple` or `size` that comes after its options: the first one, shown by then, stays chosen
+  const set = el.setAttribute;
+  el.setAttribute = function (k: string, v: string) {
+    if (/^(multiple|size)$/.test(k) && !list() && !el.isConnected) chosen ??= shown() ?? undefined;
+    return set.call(el, k, v);
   };
   Object.defineProperty(el, "value", {
-    get: () => (shown() as any)?.value ?? "",
+    get: () => ((several() ? all()[0] : shown()) as any)?.value ?? "",
     set: (v: unknown) => {
       chosen = options().find((o) => (o as any).value === String(v)) ?? null;
     },
   });
   Object.defineProperty(el, "options", { get: options });
-  Object.defineProperty(el, "selectedIndex", { get: () => options().indexOf(shown()!), set: (i: number) => (chosen = options()[i] ?? null) });
-  Object.defineProperty(el, "selectedOptions", { get: () => options().filter((o) => o === shown()) });
+  // (with `multiple`: each one chosen; until one is, those written `selected`)
+  let many: Set<MElement> | undefined;
+  const all = () => (many === undefined ? options().filter((o) => (chosen === undefined ? o.hasAttribute("selected") : o === chosen)) : options().filter((o) => many!.has(o)));
+  const several = () => el.hasAttribute("multiple");
+  Object.defineProperty(el, "selectedIndex", { get: () => options().indexOf(several() ? all()[0]! : shown()!), set: (i: number) => ((chosen = options()[i] ?? null), (many = undefined)) });
+  Object.defineProperty(el, "selectedOptions", { get: () => (several() ? all() : options().filter((o) => o === shown())) });
+  (el as any).pick = (o: MElement, on: boolean) => {
+    if (several()) (many = new Set(all())), many[on ? "add" : "delete"](o);
+    else if (on) chosen = o;
+    // (none chosen: one that is no list shows its first again)
+    else if (shown() === o) chosen = list() ? null : undefined;
+  };
   const insert = MNode.prototype.insertBefore;
   el.insertBefore = function (n: MNode, ref: MNode | null) {
     const r = insert.call(el, n, ref);
     if (chosen === null && n instanceof MElement) chosen = undefined; // options added: the first shows
-    for (const o of options() as any[]) if (o.picked) (chosen = o), (o.picked = false);
+    for (const o of options() as any[]) if (o.picked) (el as any).pick(o, true), (o.picked = false);
     return r;
   };
 }

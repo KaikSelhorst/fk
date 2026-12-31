@@ -37,7 +37,7 @@
     "test": "bun test --parallel && FK_COMPILE=0 bun test --parallel",
     "typecheck": "tsc --noEmit -p . && bun bin/fk.ts build docs --outdir node_modules/.cache/fk-docs > /dev/null && tsc --noEmit -p docs",
     "bench": "bun bench/core/run.ts",
-    "test:browsers": "bun bench/browser/components.ts && bun bench/browser/pages.ts && bun bench/browser/dev-terminal.ts"
+    "test:browsers": "bun bench/browser/components.ts && bun bench/browser/pages.ts && bun bench/browser/dev-terminal.ts && bun bench/browser/fields.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

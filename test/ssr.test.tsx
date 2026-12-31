@@ -352,6 +352,20 @@ describe("server rendering and hydration", () => {
     expect((root.firstChild as HTMLSelectElement).value).toBe("m");
   });
 
+  test("a <select value> given none: its option of \"\" selected in the HTML, unless another is written so (#769)", async () => {
+    const selected = (html: string) => html.split("</select>").slice(0, -1).map((s) => [...s.matchAll(/<option([^>]*)>([^<]*)/g)].filter((m) => m[1]!.includes(' selected=""')).map((m) => m[2]));
+    const written = await serverRender("select", (app) => app.Unset({ props: { value: undefined } }));
+    expect(selected(written)).toEqual([["Choose a plan"], ["Team"], ["Choose a plan"]]);
+    expect(selected(await serverRender("select", (app) => app.Unset({ value: "Free", props: { value: "Free" } })))).toEqual([["Free"], [], ["Free"]]);
+    // a spread with no `value` in it: the HTML as written
+    expect(selected(await serverRender("select", (app) => app.Unset({ props: {} })))[2]).toEqual([]);
+    const root = takeOver(written, () => selects.Unset({ props: { value: undefined } }));
+    expect([...root.querySelectorAll("select")].map((el) => (el as HTMLSelectElement).value)).toEqual(["", "Team", ""]);
+    // the options given in the spread too
+    expect(selected(await serverRender("select", (app) => app.Wrapped({})))).toEqual([["Choose a plan"]]);
+    expect(selected(await serverRender("select", (app) => app.Wrapped({ value: "Free" })))).toEqual([["Free"]]);
+  });
+
   test("a <select value> whose option's value has > in it: that option selected, the markup whole (#215)", async () => {
     // each option whole, with its value as written (escaped), and the one selected
     const options = async (v: string) => [...strip(await serverRender("select", (app) => app.Arrows({ v }))).matchAll(/<option value="([^"]*)"( selected="")?>/g)].map((m) => [m[1], m[2] !== undefined]);

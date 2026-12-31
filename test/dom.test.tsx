@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fk } from "../src/build/plugin";
-import { batch, context, effect, For, render, signal, onCleanup, untrack } from "fk";
+import { batch, context, Dynamic, effect, For, render, signal, onCleanup, untrack } from "fk";
+import type { Children } from "fk";
 
 describe("dom", () => {
   test("a child's effect that writes what the region around it read, as it is made: shown (#275)", () => {
@@ -175,6 +176,171 @@ describe("dom", () => {
     expect(values()).toEqual(["", "", "", "", false, false, true, "", false, "a"]);
     stop();
     root.remove();
+  });
+  test("a field being typed in is not written what it has: \"-\" and a date half typed have no value yet (#767)", () => {
+    const text = signal("10"), number = signal(10), form = signal({ price: "10" });
+    const root = container();
+    document.body.appendChild(root as never);
+    const stop = render(
+      <form>
+        <input type="number" value={text} onInput={(e) => (text.value = e.currentTarget.value)} />
+        <input type="number" value={number} onInput={(e) => (number.value = Number(e.currentTarget.value || NaN))} />
+        <input type="number" value={() => form.value.price} onInput={(e) => (form.value = { price: e.currentTarget.value })} />
+      </form>,
+      root,
+    );
+    const [a, b, c] = [...root.querySelectorAll("input")] as (HTMLInputElement & { shown: string })[];
+    // each key as the reader presses it, after what is shown by then
+    const type = (el: typeof a, keys: string) => {
+      el!.focus();
+      el!.shown = "";
+      return [...keys].map((k) => ((el!.shown += k), fire(el as never, "input"), el!.shown));
+    };
+    expect(type(a, "-0.5")).toEqual(["-", "-0", "-0.", "-0.5"]);
+    expect(type(b, "-0.5")).toEqual(["-", "-0", "-0.", "-0.5"]);
+    expect(type(c, "1e3")).toEqual(["1", "1e", "1e3"]);
+    expect([text.value, number.value, form.value.price]).toEqual(["-0.5", -0.5, "1e3"]);
+    // another value than the one typed is written, and so is "" once the reader is elsewhere (a "Clear" button)
+    text.value = "7";
+    type(c, "1e");
+    a!.focus();
+    form.value = { price: "" };
+    expect([a!.shown, c!.shown]).toEqual(["7", ""]);
+    stop();
+    root.remove();
+  });
+  test("a field typed in, in a shadow root: as in the page (#767)", () => {
+    const price = signal("10");
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = host.attachShadow({ mode: "open" });
+    const stop = render(<input type="number" value={price} onInput={(e) => (price.value = e.currentTarget.value)} />, root as never);
+    const el = root.querySelector("input") as unknown as HTMLInputElement & { shown: string };
+    el.focus();
+    el.shown = "-";
+    fire(el as never, "input");
+    expect([price.value, el.shown]).toEqual(["", "-"]);
+    stop();
+    host.remove();
+  });
+  test("no value given is none, not an empty one: what the server's HTML has (#769)", () => {
+    const text = signal<string | undefined>(undefined), done = signal<number | null>(null);
+    const Check = (p: { type: "checkbox" | "radio"; value?: string }) => <input type={p.type} value={p.value} />;
+    const Pick = (p: { value?: string; multiple?: boolean; size?: number }) => (
+      <select value={p.value} multiple={p.multiple} size={p.size}><option value={undefined}>S</option><option>M</option></select>
+    );
+    const root = container();
+    const stop = render(
+      <form>
+        <Check type="checkbox" /><Check type="radio" /><input type="checkbox" value={text} /><input type="submit" value={text} /><input {...{ type: "checkbox", value: null }} />
+        <Pick /><Pick multiple /><Pick size={3} />
+        <select value={text}><option disabled>a</option><option value="b">B</option><option value="c">C</option></select>
+        <progress value={done} /><li value={done}>one</li>
+      </form>,
+      root,
+    );
+    const inputs = () => [...root.querySelectorAll("input")].map((el) => el.value);
+    const selects = () => [...root.querySelectorAll("select")].map((el) => (el.selectedIndex < 0 ? null : el.value));
+    const others = () => [...root.querySelectorAll("progress, li, [type=submit]")].map((el) => el.getAttribute("value"));
+    const none = [["on", "on", "on", "", "on"], ["S", null, null, "b"], [null, null, null]];
+    expect([inputs(), selects(), others()]).toEqual(none);
+    text.value = "c";
+    expect(selects()).toEqual(["S", null, null, "c"]);
+    text.value = "b";
+    done.value = 0;
+    expect([inputs(), selects(), others()]).toEqual([["on", "on", "b", "b", "on"], ["S", null, null, "b"], ["b", "0", "0"]]);
+    text.value = undefined;
+    done.value = null;
+    expect([inputs(), selects(), others()]).toEqual(none);
+    stop();
+  });
+  test("no value given to an app's own element: its property is emptied, as before (#769)", () => {
+    const text = signal<string | undefined>("a");
+    const root = container();
+    const stop = render(<Dynamic component="my-field" value={text} />, root);
+    const el = root.querySelector("my-field") as HTMLInputElement;
+    expect(el.value).toBe("a");
+    text.value = undefined;
+    expect(el.value).toBe("");
+    stop();
+  });
+  test("a list <select> made here has none chosen, its options before its `multiple` or `size` (#769)", () => {
+    const Pick = (p: { multiple?: boolean; size?: number; pick?: string }) => (
+      <select multiple={p.multiple} size={p.size}>{["S", "M"].map((o) => <option selected={o === p.pick}>{o}</option>)}</select>
+    );
+    const root = container();
+    const stop = render(<form><Pick /><Pick multiple /><Pick size={3} /><Pick multiple pick="M" /></form>, root);
+    expect([...root.querySelectorAll("select")].map((el) => (el.selectedIndex < 0 ? null : el.value))).toEqual(["S", null, null, "M"]);
+    stop();
+  });
+  test("a <select> given no value has the options written `selected`, as the server's HTML (#769)", () => {
+    const value = signal<string | undefined>(undefined);
+    const Pick = (p: { value?: string; multiple?: boolean; size?: number; children?: Children }) => <select value={p.value} multiple={p.multiple} size={p.size}>{p.children}</select>;
+    const plans = signal(["Free", "Team"]);
+    const root = container();
+    const stop = render(
+      <form>
+        <Pick><option>Free</option><option selected>Team</option><option>Company</option></Pick>
+        <Pick><option value="">Choose one</option><option selected>Team</option></Pick>
+        <Pick multiple><option selected>a</option><option>b</option><option selected>c</option></Pick>
+        <Pick size={3}><option>a</option><option selected>b</option></Pick>
+        <select value={value}><option>a</option><option selected>b</option><option>c</option></select>
+        <Pick>{() => plans.value.map((p) => <option selected={p === "Team"}>{p}</option>)}</Pick>
+        <Pick value="Company"><option>Free</option><option selected>Team</option><option>Company</option></Pick>
+      </form>,
+      root,
+    );
+    const selects = [...root.querySelectorAll("select")] as HTMLSelectElement[];
+    const chosen = () => selects.map((el) => [...el.selectedOptions].map((o) => o.value).join());
+    expect(chosen()).toEqual(["Team", "Team", "a,c", "b", "b", "Team", "Company"]);
+    // given one, then none again: the first, the app has none for it now
+    value.value = "c";
+    expect(chosen()[4]).toBe("c");
+    value.value = undefined;
+    expect(chosen()[4]).toBe("a");
+    stop();
+  });
+  test("a <select> given no value shows its option of \"\", a disabled one too, unless another is written `selected` (#769)", () => {
+    const value = signal<string | undefined>(undefined);
+    const late = signal<string[]>([]);
+    const all = signal<string[]>([]);
+    const Pick = (p: { value?: string; size?: number; children?: Children }) => <select value={p.value} size={p.size}>{p.children}</select>;
+    const Given = (p: Record<string, unknown>) => <select {...p} />;
+    const Choose = () => <option value="" disabled>Choose a plan</option>;
+    const root = container();
+    const stop = render(
+      <form>
+        <Pick><option value="" disabled>Choose a plan</option><option>Free</option></Pick>
+        <Pick><option>Free</option><option value="" disabled>Choose a plan</option></Pick>
+        <Pick><Choose /><option selected>Team</option></Pick>
+        <Pick size={3}><option value="">Any</option><option>Free</option></Pick>
+        <select value={value}><option value="" disabled>Choose a plan</option><option>Free</option></select>
+        <Pick><Choose />{() => late.value.map((p) => <option>{p}</option>)}</Pick>
+        <Pick>{() => all.value.map((p) => <option value={p} disabled={p === ""}>{p}</option>)}</Pick>
+        <Given value={undefined}><option value="" disabled>Choose a plan</option><option>Free</option></Given>
+        <Given><option value="" disabled>Choose a plan</option><option>Free</option></Given>
+        <Given value="Free"><option>Team</option><option>Free</option></Given>
+      </form>,
+      root,
+    );
+    const selects = [...root.querySelectorAll("select")] as HTMLSelectElement[];
+    const chosen = () => selects.map((el) => (el.selectedIndex < 0 ? null : el.value));
+    // (the last but one has no `value` written: the browser's, which passes over a disabled one)
+    expect(chosen()).toEqual(["", "", "Team", "", "", "", null, "", "Free", "Free"]);
+    batch(() => ((late.value = ["Free", "Team"]), (all.value = ["", "Free"])));
+    expect(chosen()).toEqual(["", "", "Team", "", "", "", "", "", "Free", "Free"]);
+    // what a reset goes back to
+    expect(selects.map((el) => [...el.options].filter((o) => o.defaultSelected).map((o) => o.value))).toEqual([[""], [""], ["Team"], [""], [""], [""], [""], [""], [], ["Free"]]);
+    value.value = "Free";
+    expect(chosen()[4]).toBe("Free");
+    value.value = undefined;
+    expect(chosen()[4]).toBe("");
+    // the reader's pick stays as the options change
+    selects[6]!.value = "Free";
+    selects[6]!.dispatchEvent(new Event("change"));
+    all.value = ["", "Free", "Team"];
+    expect(chosen()[6]).toBe("Free");
+    stop();
   });
   test("a server function given as a value is never called: a form's action is its URL (#490)", () => {
     let calls = 0;

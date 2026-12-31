@@ -31,6 +31,7 @@ export const drive = (name: string): Promise<Driver> => (name === "firefox" ? fi
 const CODES: Record<string, [string, number, string?]> = {
   Escape: ["Escape", 27], Enter: ["Enter", 13, "\r"], Tab: ["Tab", 9], " ": ["Space", 32, " "], Backspace: ["Backspace", 8],
   ArrowUp: ["ArrowUp", 38], ArrowDown: ["ArrowDown", 40], ArrowLeft: ["ArrowLeft", 37], ArrowRight: ["ArrowRight", 39],
+  "-": ["Minus", 189, "-"], ".": ["Period", 190, "."], ",": ["Comma", 188, ","], "@": ["Digit2", 50, "@"],
   Home: ["Home", 36], End: ["End", 35], Shift: ["ShiftLeft", 16], Control: ["ControlLeft", 17], Alt: ["AltLeft", 18],
 };
 const MODS: Record<string, number> = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
@@ -50,7 +51,7 @@ async function chrome(browser: string): Promise<Driver> {
   };
   const key = async (key: string, modifiers: string[] = []) => {
     const m = modifiers.reduce((a, k) => a | (MODS[k] ?? 0), 0);
-    const [code, keyCode, text] = CODES[key] ?? [`Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0), key];
+    const [code, keyCode, text] = CODES[key] ?? [`${/\d/.test(key) ? "Digit" : "Key"}${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0), key];
     const base = { key, code, windowsVirtualKeyCode: keyCode, modifiers: m };
     await cdp.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...base, ...(text ? { text } : {}) });
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
