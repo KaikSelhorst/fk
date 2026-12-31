@@ -3,7 +3,7 @@
 // focus, popovers, dialogs): components-page.test.tsx.
 import { document, fire, key } from "./dom-shim";
 import { describe, expect, spyOn, test } from "bun:test";
-import { Dynamic, Dynamic as Tag, For, hydrate, signal } from "fk";
+import { Dynamic, Dynamic as Tag, For, hydrate, render, signal } from "fk";
 import * as ssrPage from "./ssr/components";
 import { serverRender } from "./ssr-helpers";
 
@@ -1130,6 +1130,42 @@ describe.skipIf(!compiled)("components", () => {
     expect(html).toContain('<button id="two" type="button" role="tab" aria-selected="false" tabindex="-1">');
     expect(html).not.toContain("<main role");
     unmount();
+  });
+
+  test("tabs and options in a list's rows or in a component's element, and options all in one role=group: the same lists hydrated and made in the browser (#601, #613)", async () => {
+    const html = await serverRender("components", (app) => app.Rows());
+    // the server's: no row a list, the group's in the element around it
+    expect(html).not.toMatch(/<(li|span)[^>]* role="(tablist|listbox)"/);
+    expect(html).toContain('<div id="group" role="listbox"><div role="group">');
+    expect(html).toContain('<div id="groups" role="listbox"><div role="group">');
+    // (a form is no list)
+    expect(html).toContain('<form id="form"><div role="group">');
+    const roles = (root: Element) => ["rows", "wrapped", "foods", "alone", "some", "group", "groups", "form"].map((id) => `${id} ${byId(root, id).getAttribute("role")} ${[...root.querySelectorAll(`#${id} [role=tablist], #${id} [role=listbox]`)].length} ${[...root.querySelectorAll(`#${id} li`)].map((l) => l.getAttribute("role"))}`);
+    const expected = ["rows tablist 0 none,none,none", "wrapped tablist 0 ", "foods listbox 0 none,none,none", "alone tablist 0 ", "some tablist 0 ", "group listbox 0 ", "groups listbox 0 ", "form null 0 "];
+    for (const how of ["hydrated", "made"]) {
+      const root = document.createElement("div") as unknown as Element;
+      document.body.append(root as any);
+      let stop: () => void;
+      if (how === "hydrated") {
+        root.innerHTML = html;
+        stop = hydrate(() => ssrPage.Rows(), root);
+      } else stop = render(() => ssrPage.Rows(), root);
+      await tick();
+      expect([how, ...roles(root)]).toEqual([how, ...expected]);
+      const tabs = (id: string) => [...root.querySelectorAll<HTMLElement>(`#${id} [role=tab]`)];
+      const chosen = (id: string) => [...root.querySelectorAll(`#${id} [aria-selected=true]`)].map((o) => o.textContent).join();
+      for (const id of ["rows", "wrapped"]) {
+        fire(tabs(id)[1], "keydown", { key: "ArrowRight" });
+        expect([how, id, chosen(id)]).toEqual([how, id, "three"]);
+      }
+      const inputs = [...root.querySelectorAll("input")];
+      for (const [i, id, next] of [[0, "foods", "date"], [1, "group", "Pear"]] as const) {
+        fire(inputs[i], "keydown", { key: "ArrowDown" });
+        expect([how, id, chosen(id), inputs[i]!.getAttribute("aria-controls")]).toEqual([how, id, next, id]);
+      }
+      stop();
+      root.remove();
+    }
   });
 
   test("two pages of renderToString in one: hydrated, no id is there twice, and each panel has its own tab's name (#662)", async () => {

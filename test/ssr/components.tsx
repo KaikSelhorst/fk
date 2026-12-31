@@ -89,6 +89,27 @@ export function Install(p: { name: string }) {
   );
 }
 
+/** Lists that this template does not tell whole: in rows, in a component, one item alone; and options in a role="group". */
+export const Around = (p: any) => <span class="around"><button tab={p.of} value={p.name}>{p.name}</button></span>;
+export function Rows() {
+  const [view, deep, food, alone, one, two, all, form] = [signal("two"), signal("two"), signal("fig"), signal("a"), signal("apple"), signal("apple"), signal("all"), signal("apple")];
+  const files = ["one", "two", "three"];
+  return (
+    <main>
+      <ul id="rows">{files.map((f) => <li><button tab={view} value={f}>{f}</button></li>)}</ul>
+      <div id="wrapped">{files.map((f) => <Around of={deep} name={f} />)}</div>
+      <input combobox={food} />
+      <ul id="foods">{["kiwi", "fig", "date"].map((f) => <li><a href="#" option={food} value={f}>{f}</a></li>)}</ul>
+      <div id="alone"><button tab={alone} value="a">A</button></div>
+      <div id="some"><button tab={all} value="all">All</button>{files.map((f) => <button tab={all} value={f}>{f}</button>)}</div>
+      <input combobox={one} />
+      <div id="group"><div role="group"><div option={one} value="apple">Apple</div><div option={one} value="pear">Pear</div></div></div>
+      <div id="groups"><div role="group"><div option={two} value="apple">Apple</div></div><div role="group"><div option={two} value="pear">Pear</div></div></div>
+      <form id="form"><div role="group"><div option={form} value="apple">Apple</div><div option={form} value="pear">Pear</div></div></form>
+    </main>
+  );
+}
+
 const Input = (p: any) => <input {...p} />;
 /** A field that makes its own `value` of the one given, before its spread or after it; and a component that gives it on. */
 const Money = ({ value, last, ...rest }: any) => (last ? <input {...rest} value={`$ ${value}`} /> : <input value={`$ ${value}`} {...rest} />);
