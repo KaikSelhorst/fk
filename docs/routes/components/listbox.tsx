@@ -202,6 +202,7 @@ export default () => {
           [["a–z"], "the next option that starts with what was typed (letters half a second apart, at most); one letter again goes through those it starts"],
           [["Enter", "Space"], "chooses, and closes its popover"],
           [["Esc"], "closes its popover (the browser's)"],
+          [["Tab"], "closes its popover, and goes on from its button to the next field"],
         ]}
       />
 

@@ -136,6 +136,8 @@ export function $listbox(box: HTMLElement, s: State) {
   let at = -1e9;
   box.addEventListener("keydown", (e) => {
     const k = e.key;
+    // a select's: closed (by its signal: its exit plays), and on to the next field from its button (#668)
+    if (k === "Tab") return (box as HTMLElement & { $c?: () => void }).$c?.();
     const all = enabled(box);
     const n = all.length;
     // letters typed half a second apart at most are one search; a space then is one of them
@@ -200,8 +202,11 @@ export function $option(o: Option, s: State, value: unknown) {
     const owner = l.input ?? l.box;
     if (active) {
       owner?.setAttribute("aria-activedescendant", idOf(o));
-      // into view when it becomes active, not as the list is made
-      if (!first) o.scrollIntoView({ block: "nearest" });
+      // into view when it becomes active, not as the list is made; but in a popover that is open, its options come
+      // after it (loaded as it opens, #655)
+      const seen = () => o.scrollIntoView({ block: "nearest" });
+      if (!first) seen();
+      else later(() => l.box?.closest("[popover]")?.matches(":popover-open") && seen());
     }
     // no longer: pointed at no more (unless another took it already)
     else if (owner?.getAttribute("aria-activedescendant") === idOf(o)) owner.removeAttribute("aria-activedescendant");

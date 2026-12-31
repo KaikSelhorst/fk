@@ -91,7 +91,7 @@ type Moving = HTMLElement & {
   /** What its `enter` returned as it opened; and what takes back its exit, and that (see shut). */
   $n?: unknown;
   $x?: () => void;
-  /** A dialog's: its signal off, if it is what holds it open. */
+  /** Its signal off, if it is what holds it open. */
   $c?: () => void;
   /** What the focus goes back to once it closes (see opened); `$b` is its button, the last one tied. */
   $r?: HTMLElement;
@@ -243,6 +243,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   // what it was shown from, its anchor (a browser without ToggleEvent's source: its button), for its exit
   let from: HTMLElement | undefined;
   (el as Moving).$p = () => put(st, value);
+  (el as Moving).$c = () => void (on(st, value, false) && off(st, value));
   const hide = () => (el.hidePopover(), inside(el, true));
   el.addEventListener("beforetoggle", (e) => {
     // closing with the focus in it: back where it was. The platform does it for the first one open alone, not

@@ -1664,6 +1664,60 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([$("a").open, $("b").open, which.value]).toEqual([false, true, "b"]);
   });
 
+  test("listbox: Tab closes a select and goes on from its button, Shift+Tab before it; in a panel of its own, it goes on there (#668)", async () => {
+    const [size, open, filters] = [signal("s"), signal(false), signal(false)];
+    await page(() => (
+      <form>
+        <input id="name" />
+        <button id="b" opens={open}>{size.value}</button>
+        <ul id="l" popover={open} listbox={size}>{["s", "m"].map((x) => <li option={size} value={x}>{x}</li>)}</ul>
+        <input id="street" />
+        <button id="f" opens={filters}>Filters</button>
+        <div id="panel" popover={filters}><ul id="in" listbox={size}><li option={size} value="m">m</li></ul><button id="apply">Apply</button></div>
+        <input id="city" />
+      </form>
+    ));
+    for (const [back, to] of [[false, "street"], [true, "name"]] as const) {
+      size.value = "s";
+      await tap($("b"));
+      await settle();
+      expect([shown("l"), active()]).toEqual([true, "l"]);
+      await key("ArrowDown");
+      expect(await tab(back)).toBe($(to));
+      await settle();
+      expect([open.value, shown("l"), size.value, active()]).toEqual([false, false, "m", to]);
+    }
+    await tap($("f"));
+    await settle();
+    $("in").focus();
+    expect(await tab()).toBe($("apply"));
+    expect([filters.value, shown("panel")]).toEqual([true, true]);
+  });
+
+  test("listbox: options that come once a select is open: the chosen one is put in view; a list on the page is left where it is (#655)", async () => {
+    const [size, open, all] = [signal(3), signal(false), signal<number[]>([])];
+    await page(() => (
+      <main>
+        <button id="b" opens={open}>Size</button>
+        <ul id="l" popover={open} listbox={size}>{all.value.map((n) => <li id={"o" + n} option={size} value={n}>{n}</li>)}</ul>
+      </main>
+    ));
+    await tap($("b"));
+    await settle();
+    window.scrolledTo = null;
+    all.value = [1, 2, 3, 4];
+    await settle();
+    expect(window.scrolledTo).toBe($("o3"));
+    // closed, others come: nothing is scrolled
+    open.value = false;
+    await settle();
+    window.scrolledTo = null;
+    all.value = [];
+    all.value = [3, 4, 5];
+    await settle();
+    expect(window.scrolledTo).toBe(null);
+  });
+
   test("data-activation on an element around the list: the arrows select as they move, and a warning in development says where it goes", async () => {
     const view = signal("a");
     const warn = spyOn(console, "warn").mockImplementation(() => {});
