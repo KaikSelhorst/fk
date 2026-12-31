@@ -520,6 +520,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - An `enter` or a `leave` that throws (what it looks for is not in the element yet) is one with no
   animation: the element comes, closes and goes, and the error is in the console. A dialog stayed open,
   its Close and the page with no answer. (#786)
+- Forms: a `<select>` with a list, or a component's option, before one written in it (countries, then "Another
+  country"), or with a computed `disabled` on an option, has the option the server's HTML has when its page is
+  reached by a link. It had the written one, which nobody chose, and sent it. (#789)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 

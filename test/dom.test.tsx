@@ -342,6 +342,41 @@ describe("dom", () => {
     expect(chosen()[6]).toBe("Free");
     stop();
   });
+  test("a <select> with options that come before one of its template's has the browser's choice of them all (#789)", () => {
+    const list = signal(["x", "y"]);
+    const on = signal(true);
+    const Opt = (p: { selected?: boolean; disabled?: boolean; children?: Children }) => <option selected={p.selected} disabled={p.disabled}>{p.children}</option>;
+    const Sel = (p: { value?: string; children?: Children }) => <select value={p.value}>{p.children}<option>o</option></select>;
+    const root = container();
+    const stop = render(
+      <form>
+        <select><For each={list}>{(x) => <option>{x}</option>}</For><option>o</option></select>
+        <select>{list.value.map((x) => <option>{x}</option>)}<option>o</option></select>
+        <select>{on.value && <option>x</option>}<option>o</option></select>
+        <select><Opt>x</Opt><option>o</option></select>
+        <select><optgroup label="g">{list.value.map((x) => <option>{x}</option>)}</optgroup><option>o</option></select>
+        <select><Opt disabled>x</Opt><Opt>y</Opt><option>o</option></select>
+        <select><option disabled={on.value}>x</option><option>o</option></select>
+        <select><Opt selected>x</Opt><option>o</option><Opt>z</Opt></select>
+        <select><Opt selected>x</Opt><option selected>o</option></select>
+        <select size={3}><Opt>x</Opt><option>o</option></select>
+        <select size="3"><Opt>x</Opt><option selected>o</option></select>
+        <select multiple><Opt selected>x</Opt><option>o</option><option selected>p</option></select>
+        <Sel><Opt>x</Opt></Sel>
+        <Sel value="o"><Opt>x</Opt></Sel>
+        <Sel value={undefined}><option value="">Choose</option></Sel>
+        <select><option>a</option><Opt>x</Opt></select>
+      </form>,
+      root,
+    );
+    const chosen = () => [...root.querySelectorAll("select")].map((el) => [...(el as HTMLSelectElement).selectedOptions].map((o) => o.textContent).join());
+    const first = ["x", "x", "x", "x", "x", "y", "o", "x", "o", "", "o", "x,p", "x", "o", "Choose", "a"];
+    expect(chosen()).toEqual(first);
+    // options that come later change no choice
+    list.value = ["w", "x", "y"];
+    expect(chosen()).toEqual(first);
+    stop();
+  });
   test("a server function given as a value is never called: a form's action is its URL (#490)", () => {
     let calls = 0;
     const fn = Object.assign(async () => void calls++, { url: "/__fk/fn/lib%2Ff.ts%23wipe" });

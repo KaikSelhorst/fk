@@ -1657,6 +1657,19 @@ export function $property(el: Element, name: string, value: unknown, deref?: num
 }
 
 /**
+ * A <select> made here, all its options in place (compiled: one with a list before an option of the template's, or with an
+ * option's `disabled` set after): the one the browser chooses in the server's HTML, the last written `selected`, else the
+ * first not disabled; of a list, those written so. It had chosen among the template's, and an option that comes in before
+ * the chosen one changes nothing (#789).
+ */
+export function $pick(el: HTMLSelectElement) {
+  if (hy !== null) return;
+  const options = [...el.options];
+  if (listed(el)) for (const o of options) o.selected = o.defaultSelected;
+  else el.selectedIndex = options.indexOf((options.findLast((o) => o.defaultSelected) ?? options.find((o) => !o.matches(":disabled")))!);
+}
+
+/**
  * What $class, $attr and $property share: a live probed value is set and
  * bound from the probe, a signal or getter is bound, anything else is set once.
  */

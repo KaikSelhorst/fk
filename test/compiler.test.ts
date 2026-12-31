@@ -954,3 +954,28 @@ test("a component typed with a function type or a ; in braces, or a generic's: i
   // no component: a value after another declaration
   expect(compile("let Size: number;\nconst f = ({ title }) => <p>{title}</p>;")).toContain("({ title })");
 });
+
+test("a <select> asks for the browser's choice again only when its template's options are not all of them, or not as they will be (#789)", () => {
+  const asks = (jsx: string) => compile(`const A = (p) => ${jsx};`).includes("_$pick(");
+  for (const jsx of [
+    "<select>{p.list}<option>o</option></select>",
+    "<select><Opt /><option>o</option></select>",
+    '<select><optgroup label="g">{p.list}</optgroup><option>o</option></select>',
+    '<select>{p.list}<optgroup label="g"><option>o</option></optgroup></select>',
+    "<select><option disabled={p.off}>a</option><option>b</option></select>",
+    '<select><optgroup label="g" disabled={p.off}><option>a</option></optgroup><option>b</option></select>',
+    "<select><option {...p.a}>a</option><option>b</option></select>",
+    "<div><select>{p.list}<option>o</option></select><p>{p.text}</p></div>",
+  ])
+    expect([jsx, asks(jsx)]).toEqual([jsx, true]);
+  for (const jsx of [
+    "<select><option>a</option>{p.list}</select>",
+    "<select>{p.list}</select>",
+    "<select><option>{p.text}</option><option>b</option></select>",
+    "<select><option selected={p.on} value={p.v}>a</option><option>b</option></select>",
+    "<div>{p.list}<select><option>a</option><option>b</option></select></div>",
+    "<div><select>{p.list}</select><select><option>a</option><option>b</option></select></div>",
+    '<div><input list="l" /><datalist id="l">{p.list}<option>o</option></datalist></div>',
+  ])
+    expect([jsx, asks(jsx)]).toEqual([jsx, false]);
+});

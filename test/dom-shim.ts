@@ -245,6 +245,8 @@ class MNode {
     const copy = this.shallowClone();
     copy.inert = this.inert;
     if (deep) for (const c of this.childNodes) copy.appendChild(c.cloneNode(true));
+    // (a <select> of a template: the browser chooses among the options it has by now)
+    if (deep && copy.nodeName === "SELECT") (copy as any).settle();
     return copy;
   }
   protected shallowClone(): MNode {
@@ -1751,11 +1753,16 @@ function formValue(el: MElement) {
     // (none chosen: one that is no list shows its first again)
     else if (shown() === o) chosen = list() ? null : undefined;
   };
+  (el as any).settle = () => (chosen ??= list() ? undefined : shown());
   const insert = MNode.prototype.insertBefore;
   el.insertBefore = function (n: MNode, ref: MNode | null) {
+    const before = options();
     const r = insert.call(el, n, ref);
+    // one that comes in written `selected` is the one chosen
+    if (chosen) for (const o of options()) if (!before.includes(o) && o.hasAttribute("selected")) (el as any).pick(o, true);
     if (chosen === null && n instanceof MElement) chosen = undefined; // options added: the first shows
     for (const o of options() as any[]) if (o.picked) (el as any).pick(o, true), (o.picked = false);
+    (el as any).settle();
     return r;
   };
 }

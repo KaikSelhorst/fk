@@ -94,9 +94,11 @@ function listRoles(root: ElementNode): Map<ElementNode, string> {
   }
   return out;
 }
+/** An option, or a group of them, whose `disabled` is no part of the template. */
+const lateDisabled = (el: ElementNode) => el.attrs.some((a) => a.kind === "spread" || (a.kind === "expr" && a.name === "disabled"));
 const codeOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).code;
 const nameOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).name;
-const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$details", "$value", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$live", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$details", "$value", "$class", "$attr", "$property", "$pick", "$on", "$listen", "$delegate", "$spread", "$live", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
 const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$sui", "$text", "$Title", "$Html", "$Meta", "$Link"];
 
@@ -705,6 +707,9 @@ export class Codegen {
     // server's content of the hole, see $m in dom.ts)
     const markers = new Set<string>();
     let elements = 0;
+    // the <select> being walked: whether options come in it that are not in the template, and whether the browser's
+    // choice among the template's, as it is cloned, may not be the one it makes of them all (see $pick)
+    let select = { hole: false, late: false };
     // namespace: svg-only roots are parsed inside an <svg>; ambiguous roots (<a>)
     // pick their namespace when materialized, like createElement does
     const svgMode = root.name === "svg" ? 0 : SVG_TAGS.has(root.name) ? 1 : AMBIGUOUS_TAGS.has(root.name) ? 2 : 0;
@@ -827,6 +832,10 @@ export class Codegen {
         return html;
       }
       const mid = ops.length;
+      const around = select;
+      if (el.name === "select") select = { hole: false, late: false };
+      // (an option after a hole; one, or its group, whose `disabled` is set once it was chosen)
+      else if (el.name === "option" ? select.hole || lateDisabled(el) : el.name === "optgroup" && lateDisabled(el)) select.late = true;
 
       const childSvg = svg && el.name !== "foreignObject";
       const inner = [...ancestors, el.name];
@@ -834,6 +843,7 @@ export class Codegen {
       const slots = this.childSlots(el, inner, childSvg, true);
 
       if (slots.length === 1 && slots[0]!.kind === "dyn") {
+        if (el.name !== "option") select.hole = true;
         const { v, extra } = arg((slots[0] as { x: Expr }).x, true);
         ops.push(`_$child(${ref(path)}, ${v}, ${svgArg(childSvg)}${extra});`);
       } else {
@@ -846,6 +856,7 @@ export class Codegen {
           else if (slot.kind === "el") html += walk(slot.node, childPath, childSvg, inner);
           else {
             html += "<!>";
+            if (el.name !== "option") select.hole = true;
             markers.add(childPath.join(","));
             const { v, extra } = arg(slot.x, true);
             ops.push(`_$insert(${ref(path)}, ${v}, ${ref(childPath)}, ${svgArg(childSvg)}${extra});`);
@@ -854,7 +865,12 @@ export class Codegen {
       }
       // a <select>'s value is set once its options have theirs (written
       // before, it matches none of them yet and selects nothing)
-      if (el.name === "select" && mid > own) ops.push(...ops.splice(own, mid - own));
+      if (el.name === "select") {
+        const mine = ops.splice(own, mid - own);
+        if (select.late) ops.push(`_$pick(${ref(path)});`);
+        ops.push(...mine);
+        select = around;
+      }
       done();
       return `${html}</${el.name}>`;
     };

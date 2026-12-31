@@ -49,6 +49,7 @@ export default () => (
     <Check name="check" type="checkbox" /><Check name="radio" type="radio" />
     <Pick name="pick" /><Pick name="many" multiple /><Pick name="list" size={3} />
     <Written name="written" /><Written name="all" multiple /><Ask name="ask" />
+    <select name="country">{["Brazil", "Chile"].map((c) => <option>{c}</option>)}<option value="other">Another</option></select>
     <progress value={undefined} />
   </form>
 );`,
