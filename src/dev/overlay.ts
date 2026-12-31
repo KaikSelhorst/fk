@@ -13,9 +13,9 @@
 
 /** What fk dev sends: one error, ready to show (see devErrorOf in src/dev/log.ts). */
 export interface DevError {
-  /** a request's error, the server's code failing to load after a save (gone once a save loads), or the browser's */
-  kind: "request" | "load" | "browser";
-  /** "Server error", "The server's code failed to load" */
+  /** a request's error, the server's code failing to load after a save (gone once a save loads), a page's markup HTML does not keep, or the browser's */
+  kind: "request" | "load" | "markup" | "browser";
+  /** "Server error", "The server's code failed to load", "Markup that HTML does not keep" */
   title: string;
   /** where: "GET /posts/x", "a save" */
   where: string;

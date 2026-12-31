@@ -297,7 +297,7 @@ function holeEnd(start: Node): Node {
       return n;
     }
   }
-  throw new Error(process.env.NODE_ENV !== "production" ? "fk: hydration expected the end of a region (<!---->) after <!--[-->, and found none: the HTML is not what fk/server rendered (render it with renderToResponse, and leave it as sent: no proxy or script rewriting it)" : "fk: hydration found a region with no end");
+  throw new Error(process.env.NODE_ENV !== "production" ? "fk: hydration expected the end of a region (<!---->) after <!--[-->, and found none: the HTML is not what fk/server rendered (render it with renderToResponse, and leave it as sent: no proxy or script rewriting it), or it has an element where HTML does not keep it, through a component (a <div> in a <p>, a link in a link: fk dev's terminal names it)" : "fk: hydration found a region with no end");
 }
 
 /**
