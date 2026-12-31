@@ -211,7 +211,7 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
   // (the props' own: never one a prototype from data holds)
   const own = (k: string) => (Object.hasOwn(props, k) ? props[k] : undefined);
   const html = own("innerHTML");
-  if (html != null) return String(readThrough(html));
+  if (html != null) return $sraw(html);
   const t = own("textContent") ?? own("innerText");
   // a style's or a script's text: raw (see $srt)
   if (tag === "style" || tag === "script") return rawText(t != null ? String(readThrough(t)) : text(props.children), tag === "script");
@@ -473,7 +473,10 @@ const rawText = (s: string, script = false, to: Place = place) => {
 /** A raw property that fills the element (`innerHTML`). */
 export function $sraw(value: unknown): string {
   const v = readThrough(value);
-  return v == null ? "" : String(v);
+  if (v == null) return "";
+  // (fk dev looks at how the page's elements are nested: what is in here is the app's to write, see src/dev/nesting.ts)
+  if (process.env.NODE_ENV !== "production") (globalThis as { [k: symbol]: ((html: string) => void) | undefined })[Symbol.for("fk.devRaw")]?.(String(v));
+  return String(v);
 }
 
 /** A spread on a compiled element: its attributes (a select's value is not one: see $ssel). */

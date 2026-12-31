@@ -489,6 +489,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   or a popover open in it keeps its item too, as the list changes and as it scrolls. (#733)
 - Router: Back after a link to a `#section`, on a page reached by a link and not scrolled yet, goes
   back to its top. The page stayed at the section. (#753)
+- `fk dev`: an element where HTML does not keep it, through a component (a `<Card>` that is a `<div>`, in
+  a `<p>`; a link in a link), is named on the page and in the terminal, with what to write. The page
+  loaded was dead, with an error about a proxy. In one file the build says it, as before. (#771)
 - `modal`, `popover`, `menu`: one behind a condition on its own signal
   (`{open.value && <dialog modal={open} leave={fade}>}`) plays its `leave` as it closes, in
   JavaScript or in the CSS. It was gone at once, and Esc or a click outside threw. (#735)

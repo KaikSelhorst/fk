@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { format as formatArgs } from "node:util";
 import { devErrorOf, formatError, requestLine } from "../../dev/log";
+import { nesting } from "../../dev/nesting";
 import type { DevError } from "../../dev/overlay";
 import { sharedWrites } from "../../dev/shared";
 import { Ring } from "../../dev/state";
@@ -32,7 +33,7 @@ export type Errors = ReturnType<typeof devErrors>;
  */
 export function devErrors(files: AppFiles, pages: OpenPages) {
   const { root, ours, fks } = files;
-  const answering = new AsyncLocalStorage<{ request: Request; errors: unknown[]; done?: boolean }>();
+  const answering = new AsyncLocalStorage<{ request: Request; errors: unknown[]; raw: string[]; done?: boolean }>();
   // for the assistant tools (src/dev/state.ts): the errors seen, and the terminal's last lines
   const errorsSeen = new Ring<DevError & { time: string; otherFrames?: number }>(50);
   const lines = new Ring<string>(500);
@@ -64,6 +65,21 @@ export function devErrors(files: AppFiles, pages: OpenPages) {
     pages.tell("error " + JSON.stringify(e));
   };
   (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")] = failed;
+  // an element's innerHTML, as the server writes it (see nested)
+  (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devRaw")] = (html: string) => void (html.includes("<") && answering.getStore()?.raw.push(html));
+  /** What HTML does not keep in a page fk rendered, once it is whole: an error, on that page and in the terminal. */
+  const nested = (html: string, raw: string[], request: Request): DevError | null => {
+    const lines = html.includes("<!--[-->") ? nesting(html, raw) : [];
+    if (lines.length === 0) return null;
+    const e: DevError = {
+      kind: "markup",
+      title: "Markup that HTML does not keep",
+      where: where(request),
+      message: `${lines.join("\n")}\nThe browser builds another page than the one written, which the page's code cannot take over: its buttons may do nothing. (Reached by a link it works: no HTML is read then.)`,
+    };
+    report(e);
+    return e;
+  };
   // a module's signal or store written for a request: every reader's (see src/dev/shared.ts)
   (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devShared")] = sharedWrites({
     inRequest: () => answering.getStore() !== undefined,
@@ -90,7 +106,7 @@ export function devErrors(files: AppFiles, pages: OpenPages) {
     ofLoad: (e: unknown, at: string) => devErrorOf(e, "load", at, root, ours),
     /** The answer `handle` gives `request`, with fk dev's scripts when it is a page: what fails is said, on that page or on the open ones. */
     async answer(request: Request, handle: () => Promise<Response>): Promise<Response> {
-      const store: { request: Request; errors: unknown[]; done?: boolean } = { request, errors: [] };
+      const store: { request: Request; errors: unknown[]; raw: string[]; done?: boolean } = { request, errors: [], raw: [] };
       const started = performance.now();
       let res: Response;
       try {
@@ -113,7 +129,7 @@ export function devErrors(files: AppFiles, pages: OpenPages) {
         if (store.errors.length > 0) pages.tell("error " + JSON.stringify(failed));
         return res;
       }
-      return withTools(res, failed, request.method);
+      return withTools(res, failed, request.method, (html) => nested(html, store.raw, request));
     },
   };
   return errors;

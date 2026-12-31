@@ -117,6 +117,11 @@ const ErrorPages = () => (
       // routes/posts/[slug].tsx:2 with its lines, the stack
     `}</Code>
     <p>
+      It also names an element where HTML does not keep it, when it gets there through a component: a <code>{"<Card>"}</code> that is
+      a <code>{"<div>"}</code>, in a <code>{"<p>"}</code>. The browser's parser would build another page than the one written, one that fk
+      cannot take over. (In one file, the build refuses it.)
+    </p>
+    <p>
       Errors in the browser (an effect, an event handler) and a file the browser's bundle cannot build show Bun's own overlay. None of it is
       in a build: <code>fk build</code>'s server and pages carry 0 B of it.
     </p>

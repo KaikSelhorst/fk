@@ -33,14 +33,35 @@ const RELAY = `<script>(${relay.toString()})()</script>`;
 const enc = new TextEncoder();
 const live = enc.encode(RELAY + LIVE + OVERLAY);
 
-/** The page `res` with fk dev's scripts at its end, and what failed for it (`failed`), which the overlay shows. */
-export function withTools(res: Response, failed: DevError | null, method: string): Response {
-  const again = res.status >= 400 ? AGAIN(method) : "";
-  const tail = failed === null && again === "" ? live : enc.encode(`${failed === null ? "" : `<script type="application/json" id="fk-error">${JSON.stringify(failed).replace(/</g, "\\u003c")}</script>`}${RELAY}${LIVE}${OVERLAY}${again}`);
+/** What a page that is another tree than the one written ends with (see nested): only a new one is right once it is saved so. */
+const ANEW = (method: string) => AGAIN(method).replace('if(!document.querySelector("script[type=module]"))', "");
+
+/**
+ * The page `res` with fk dev's scripts at its end, and what failed for it (`failed`), which the overlay shows. When
+ * nothing did, `look` is given its HTML once it is whole, and says what is wrong in it.
+ */
+export function withTools(res: Response, failed: DevError | null, method: string, look: (html: string) => DevError | null): Response {
   // (the page's policy lets the scripts with its nonce run: fk dev's too, each at the start of what it is)
   const nonce = /'nonce-([\w+/=-]+)'/.exec(res.headers.get("content-security-policy") ?? "")?.[1];
-  const end = nonce === undefined ? tail : enc.encode(new TextDecoder().decode(tail).replace(/<script>(?=\(|addEventListener)/g, `<script nonce="${nonce}">`));
-  const body = res.body!.pipeThrough(new TransformStream({ flush: (c) => c.enqueue(end) }));
+  const end = (failed: DevError | null, again: string) => {
+    const tail = failed === null && again === "" ? live : enc.encode(`${failed === null ? "" : `<script type="application/json" id="fk-error">${JSON.stringify(failed).replace(/</g, "\\u003c")}</script>`}${RELAY}${LIVE}${OVERLAY}${again}`);
+    return nonce === undefined ? tail : enc.encode(new TextDecoder().decode(tail).replace(/<script>(?=\(|addEventListener)/g, `<script nonce="${nonce}">`));
+  };
+  const again = res.status >= 400 ? AGAIN(method) : "";
+  const dec = new TextDecoder();
+  let html = "";
+  const body = res.body!.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform: (chunk, c) => {
+        if (failed === null) html += dec.decode(chunk, { stream: true });
+        c.enqueue(chunk);
+      },
+      flush: (c) => {
+        const wrong = failed === null ? look(html) : null;
+        c.enqueue(end(failed ?? wrong, wrong !== null ? ANEW(method) : again));
+      },
+    }),
+  );
   return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
 }
 
