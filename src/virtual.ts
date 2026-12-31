@@ -4,10 +4,14 @@
 //     {(item, index) => <div class="row">{index.value}: {item.value.name}</div>}
 //   </VirtualList>
 //
-// - A fixed pool of rows: as many as fit in the viewport, plus `overscan` on
-//   each side. Row k shows the item i of the window with i % pool === k, so
-//   scrolling by one row moves one row (its item and position change);
-//   nothing is created or disposed while scrolling.
+// - A pool of rows: as many as fit in the viewport, plus `overscan` on each
+//   side. A row keeps its item while that one is in the window, and then shows
+//   one that came in: scrolling by one row changes one row, none is created.
+// - The rows are in the document in the list's order (what Tab, a screen
+//   reader and a copy follow, #638): the one that changes ends is moved.
+// - The row with the focus keeps its item out of the window too, one more row
+//   made meanwhile: a key pressed after a scroll acts on what the reader
+//   focused, not on the item that took its place (#639).
 // - Rows have one height, `rowHeight` (px). `height` sets the viewport's
 //   height; without it the element's own (from CSS) is measured.
 // - `item` and `index` are signals: a row of the pool shows another item as
@@ -20,8 +24,8 @@
 //   placed from there (row by row as tall as written, the scrollbar faster).
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
-import { $attr, $child, $el, $ref, FkElement, Index, onMount } from "./dom";
-import { access, memo, onCleanup, signal, untrack, type Reactive, type ReadonlySignal } from "./reactive";
+import { $attr, $child, $el, $ref, FkElement, For, onMount } from "./dom";
+import { access, memo, onCleanup, renderEffect, signal, untrack, type Reactive, type ReadonlySignal } from "./reactive";
 
 export interface VirtualListProps<T> {
   /** the items: an array, a signal or a store array */
@@ -45,7 +49,10 @@ const OWN = new Set(["each", "rowHeight", "height", "overscan", "class", "style"
 /** The tallest the scroller's content is made, in px: under every engine's limit (see above). */
 const MAX = 15_000_000;
 
-/** A scrolling list that renders only the rows in view (and `overscan` around them), from a fixed pool of rows. */
+/** A row of the pool: its element, once made. */
+type Row = { el?: Element };
+
+/** A scrolling list that renders only the rows in view (and `overscan` around them), from a pool of rows. */
 export function VirtualList<T>(props: VirtualListProps<T>): Element {
   const h = untrack(() => props.rowHeight);
   const top = signal(0);
@@ -67,24 +74,44 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   const size = memo(() => Math.min(total.value, Math.ceil(viewport.value / h) + 1 + 2 * (props.overscan ?? 3)));
   // the window's first index, kept inside the list
   const start = memo(() => Math.max(0, Math.min(Math.floor(offset.value / h) - (props.overscan ?? 3), total.value - size.value)));
-  const pool = memo(() => Array.from({ length: size.value }, (_, k) => k));
+  // what has the focus in the list, as its rows change
+  let focused: HTMLElement | null = null;
+  // the pool, in the list's order, and the index that each row shows
+  const pool = memo<Map<Row, number>>((rows = new Map()) => {
+    const s = start.value;
+    const n = size.value;
+    const count = total.value;
+    // (which may be in a shadow root; not asked as the list is made)
+    const a = typeof document !== "undefined" && rows.size > 0 ? ((outer.getRootNode() as Document).activeElement as HTMLElement | null) : null;
+    focused = a != null && a !== outer && outer.contains(a) ? a : null;
+    const kept: Row[] = [];
+    const free: Row[] = [];
+    const next = new Map<Row, number>();
+    let held: Row | undefined;
+    for (const [r, i] of rows)
+      if (i >= s && i < s + n) kept[i - s] = r;
+      else if (focused !== null && i < count && r.el?.contains(focused)) held = r;
+      else free.push(r);
+    const at = held !== undefined ? rows.get(held)! : 0;
+    if (held !== undefined && at < s) next.set(held, at);
+    for (let i = 0, f = 0; i < n; i++) next.set(kept[i] ?? free[f++] ?? {}, s + i);
+    if (held !== undefined && at >= s) next.set(held, at);
+    return next;
+  });
 
-  const row = (slot: ReadonlySignal<number>) => {
-    const k = slot.peek();
-    const index = memo(() => {
-      const s = start.value;
-      const n = size.value;
-      return s + ((k - (s % n) + n) % n);
-    });
-    // a row the pool is about to drop may run once more past the end: it keeps its item
+  const row = (r: Row) => {
+    // (one that the pool is about to drop may run once more: it keeps its index, and its item)
+    let was = 0;
+    const index = memo(() => (was = pool.value.get(r) ?? was));
     let last: T;
     const item = memo(() => {
       const l = list();
       const i = index.value;
       return i < l.length ? (last = l[i]!) : last;
     });
-    const el = $el("div");
-    $attr(el, "style", () => `position:absolute;top:0;left:0;right:0;height:${h}px;transform:translateY(${index.value * h - shift.value}px)`);
+    const el = (r.el = $el("div"));
+    // (the row with the focus, far below in a list past MAX: the content's last, not making it taller)
+    $attr(el, "style", () => `position:absolute;top:0;left:0;right:0;height:${h}px;transform:translateY(${Math.min(index.value * h - shift.value, height.value - h)}px)`);
     $child(el, props.children(item, index), false);
     return el;
   };
@@ -93,7 +120,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   const Inner = () => {
     const inner = $el("div");
     $attr(inner, "style", () => `position:relative;height:${height.value}px`);
-    $child(inner, new FkElement(Index, { each: pool, children: row }), false);
+    $child(inner, new FkElement(For, { each: () => [...pool.value.keys()], children: row }), false);
     return inner;
   };
 
@@ -116,6 +143,15 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   }
   outer.addEventListener("scroll", () => (top.value = outer.scrollTop), { passive: true });
   $child(outer, new FkElement(Inner, {}), false);
+  // the rows moved (the For is done with this change), in a browser with no moveBefore(): it took the focus off
+  // the row that had it, given back at once, so what the app does with the focus next is what stays
+  renderEffect(() => {
+    pool.value;
+    const a = focused;
+    focused = null;
+    // (nothing has it: asked of the page, as a shadow root says nothing of what has it outside)
+    if (a?.isConnected && (document.activeElement ?? document.body) === document.body) untrack(() => a.focus({ preventScroll: true }));
+  });
 
   let ro: ResizeObserver | undefined;
   onMount(() => {
