@@ -62,6 +62,24 @@ const Async = () => (
       // no source: loads once
       const me = resource(() => fetch("/api/me").then((r) => r.json()));
     `}</Code>
+    <h2>Where the Suspense goes</h2>
+    <p>
+      Around what loads, not around the page. A <code>Suspense</code> waits again when a component that comes into it later loads its first
+      value, and all its content is out of the page meanwhile. Around the whole page, a click far down leaves a page one line high: the
+      browser puts it at its top, and it stays there once the content is back. Around what loads, the rest of the page stays, and so does
+      the reader.
+    </p>
+    <Code>{`
+      <Article />
+      <button onClick={() => (picked.value = 1)}>More</button>
+      <Suspense fallback={<p>Loading…</p>}>
+        {picked.value > 0 && <About id={picked.value} />}
+      </Suspense>
+    `}</Code>
+    <p>
+      What is scrolled inside the <code>Suspense</code> (a list, a <code>VirtualList</code>) is back at its place with the content. A list
+      that grows under a "More" button needs none: give its resource a first value (below), and it shows what it has while it loads.
+    </p>
     <h2>Again, and before the server answers</h2>
     <p>
       <code>refetch()</code> loads again with the same source (a refresh button, a poll). <code>mutate(value)</code> sets the value now,
