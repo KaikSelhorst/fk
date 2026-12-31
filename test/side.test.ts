@@ -58,10 +58,12 @@ const make = isBrowser && document.createElement, root = isBrowser ? document.do
 
 test("one that is not of the side, or not certain, has none", () => {
   const is = asked(HEAD);
-  for (const q of ["verbose", "!verbose", "dev", "true", "env.url", "env", 'existsSync("x")', "isServer || verbose", "isBrowser && dev", "onServer", "isServer()", "unknown", "env.server.x", "env.on.page", "spread.server", "itself", "reads()", "given(true)", "written", "inPattern", "address", "ssr", "deep", "x.isServer", "Bun.env.X", "process.env.X && isBrowser"])
+  for (const q of ["verbose", "!verbose", "dev", "true", "env.url", "env", 'existsSync("x")', "isServer || verbose", "isBrowser && dev", "onServer", "isServer()", "unknown", "env.server.x", "env.on.none", "env.on", "itself", "reads()", "given(true)", "written", "inPattern", "address", "ssr", "deep", "x.isServer", "Bun.env.X", "process.env.X && isBrowser"])
     expect([q, is(q)]).toEqual([q, undefined]);
   // (a `let` that nothing writes to, and a name taken from an object, are as a constant and its key)
   expect([is("later"), is("!taken")]).toEqual([false, true]);
+  // (a key of an object in another, and one that a `...` brings)
+  expect([is("env.on.page"), is("!spread.server"), is('env["on"]?.page && isBrowser')]).toEqual([true, true, true]);
   // (a name of the module's own is not the global)
   expect(asked("const window = undefined;")('typeof window === "undefined"')).toBeUndefined();
   expect(asked("const Bun = 1, globalThis = {};")('typeof Bun !== "undefined" || !("window" in globalThis)')).toBeUndefined();
@@ -87,7 +89,7 @@ test("one through the app's modules: a name, another's, a star's, a namespace's"
     };
     for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
     const is = asked('import { srv, env, inPage, all } from "./star";\nimport { onPage as on, verbose } from "./env";\nimport * as ns from "./env";\nimport { x } from "./a";\nimport { none } from "./none";\nimport { isServer } from "pkg";\nimport value from "./value";\nimport fn from "./fn";\nimport named from "./named";\nimport arrow from "./arrow";\nimport cls, { default as same } from "./cls";', join(dir, "db.ts"));
-    for (const q of ["srv", "env.server", "!inPage", "!on()", "ns.isServer", "!ns.onPage()", "all.isServer", "value", "fn()", "named()", "arrow()"]) expect([q, is(q)]).toEqual([q, false]);
+    for (const q of ["srv", "env.server", "!inPage", "!on()", "ns.isServer", "!ns.onPage()", "all.isServer", "all.env.server", "ns.env.server", "value", "fn()", "named()", "arrow()"]) expect([q, is(q)]).toEqual([q, false]);
     for (const q of ["verbose", "env.url", "ns", "ns.verbose", "x", "none", "isServer", "cls", "same", "fn"]) expect([q, is(q)]).toEqual([q, undefined]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
