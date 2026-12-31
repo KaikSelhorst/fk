@@ -315,6 +315,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   page's: what it uses of a module the page has too stopped the build ("No matching
   export"), and one exported by another name (`export { load as again }`) was not there
   in the browser (#564)
+- `menu`: a dialog written in it, beside the item that opens it, is shown, behind a condition too
+  (`{about.value && <dialog modal={about}>}`): the menu stays open under it and closes with
+  it; it closed at once, with the dialog in it. The dialog's buttons
+  are no items of the menu's, and its keys are its own. (#718)
 - A comment between the names of an `import { … }` or an `export { … }`
   (`posts, // for load`): the name after it was not known, so the page's script stopped
   in the browser (`site is not defined`), or the build did (#572)
