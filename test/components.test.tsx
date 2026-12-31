@@ -1,7 +1,7 @@
 // The components' attributes (src/components/, GUIDELINES.md "Components"): compiled only (an app is
 // compiled; FK_COMPILE=0 leaves them as attributes). Gone through as a user does (taps, keys, the
 // focus, popovers, dialogs): components-page.test.tsx.
-import { document, fire } from "./dom-shim";
+import { document, fire, key } from "./dom-shim";
 import { describe, expect, spyOn, test } from "bun:test";
 import { Dynamic, Dynamic as Tag, For, hydrate, signal } from "fk";
 import * as ssrPage from "./ssr/components";
@@ -341,6 +341,59 @@ describe.skipIf(!compiled)("components", () => {
     } finally {
       document.body.removeChild(root as any);
     }
+  });
+
+  test("listbox: chosen from in a dialog written in a popover, both stay open; a select in the dialog closes its own list (#734)", async () => {
+    const { render } = await import("fk");
+    const [account, choosing, pick] = [signal(false), signal(false), signal(false)];
+    const language = signal("en");
+    const size = signal("s");
+    const root = document.body.appendChild(document.createElement("div") as any) as unknown as Element;
+    const dispose = render(
+      () => (
+        <main>
+          <button id="account" opens={account}>Account</button>
+          <div id="p" popover={account}>
+            <button id="choose" opens={choosing}>Language…</button>
+            <dialog modal={choosing} aria-label="Language">
+              <ul id="l" listbox={language} aria-label="Language">
+                <li option={language} value="en">English</li>
+                <li id="pt" option={language} value="pt">Português</li>
+              </ul>
+              <button id="pick" opens={pick}>{size}</button>
+              <ul id="sizes" popover={pick} listbox={size} aria-label="Size">
+                <li option={size} value="s">S</li>
+                <li id="m" option={size} value="m">M</li>
+              </ul>
+            </dialog>
+          </div>
+        </main>
+      ),
+      root,
+    );
+    const now = () => [account.value, byId(root, "p").matches(":popover-open"), choosing.value, language.value, pick.value, size.value];
+    byId(root, "account").click();
+    await tick();
+    byId(root, "choose").click();
+    await tick();
+    byId(root, "pt").click();
+    await tick();
+    expect(now()).toEqual([true, true, true, "pt", false, "s"]);
+    // by the keys
+    byId(root, "l").focus();
+    await key("ArrowUp");
+    await key("Enter");
+    await tick();
+    expect(now()).toEqual([true, true, true, "en", false, "s"]);
+    expect(document.activeElement === byId(root, "l")).toBe(true);
+    byId(root, "pick").click();
+    await tick();
+    expect([pick.value, document.activeElement === byId(root, "sizes")]).toEqual([true, true]);
+    byId(root, "m").click();
+    await tick();
+    expect(now()).toEqual([true, true, true, "en", false, "m"]);
+    dispose();
+    root.remove();
   });
 
   test("in a shadow root, open or closed: a component's click acts, once, after the app's onClick (#101)", async () => {

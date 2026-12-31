@@ -216,6 +216,9 @@ function browser(): RouterState {
       Object.assign(scrolled, JSON.parse(sessionStorage["fk:scroll"]));
     } catch {}
     window.addEventListener("scroll", () => keep(s));
+    // and as an entry is left, by whatever leaves it (a link, one to a #hash, the app's location.hash, back): never
+    // scrolled, it was noted by none (#753). One not at its place yet, its page still loading: what it had
+    nav.addEventListener("navigate", () => (later === undefined || scrolled[here(s)] === undefined) && keep(s));
     window.addEventListener("pagehide", () => {
       // a reload, a page from another site and back: the browser's own again, for the page it loads
       history.scrollRestoration = "auto";
@@ -383,14 +386,14 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
     if (/^https?:$/.test(url.protocol)) window.location.assign(url.href);
     return;
   }
-  later = undefined;
-  // the router puts back each entry's scroll (see browser), this one's kept as it is left (never scrolled: 0)
-  if (nav) (history.scrollRestoration = "manual"), keep(s);
+  // the router puts back each entry's scroll (see browser)
+  if (nav) history.scrollRestoration = "manual";
   // the same URL again adds no entry
   const href = url.href;
   const replace = options.replace || href === s.url.href;
   const state = options.state ?? null;
   history[replace ? "replaceState" : "pushState"](state, "", href);
+  later = undefined;
   // the new location from the URL already made: reading `window.location` costs more
   s.url = url;
   s.loc.value = at(url, s.base, state, url.hash);
@@ -427,7 +430,7 @@ const drawn = () => {
  * The Navigation API, where the browser has it; each entry's scroll by its key. And by its address:
  * at some that it comes back to Firefox has no entry any more, `null`, with the key it had (#709).
  */
-let nav: { currentEntry: { key: string } | null } | undefined;
+let nav: { currentEntry: { key: string } | null; addEventListener(type: "navigate", f: () => void): void } | undefined;
 const scrolled: Record<string, number> = {};
 const here = (s: RouterState) => nav!.currentEntry?.key ?? s.url.href;
 const keep = (s: RouterState) => (scrolled[here(s)] = scrolled[s.url.href] = scrollY);

@@ -1007,7 +1007,8 @@ export const document = new MDocument();
  * A window with the History API, as the router uses it: `location` (path,
  * search, hash, origin), `history` (push, replace, back, forward: popstate
  * fires on back/forward), `scrollTo` (and `scrollY`), the Navigation API's
- * `navigation.currentEntry.key`, `null` at an entry of `lost` (as Firefox does at some).
+ * `navigation.currentEntry.key`, `null` at an entry of `lost` (as Firefox does at some), and its `navigate`
+ * as an entry is left, by whatever leaves it (`location.hash = …` too, which the browser scrolls for).
  */
 const ORIGIN = "http://localhost";
 let keys = 0;
@@ -1048,6 +1049,10 @@ export const window: any = {
     get hash() {
       return entries[at]!.url.hash;
     },
+    set hash(h: string) {
+      history.pushState(null, "", h);
+      fire(window, "popstate", { bubbles: false, cancelable: false, state: null });
+    },
     assign(href: string) {
       window.assigned = href;
     },
@@ -1056,7 +1061,10 @@ export const window: any = {
     },
   },
 };
+const navigates = new Set<(e: { navigationType: string }) => void>();
+const leaves = (navigationType: string) => navigates.forEach((f) => f({ navigationType }));
 const go = (d: number) => {
+  leaves("traverse");
   at = Math.max(0, Math.min(entries.length - 1, at + d));
   fire(window, "popstate", { bubbles: false, cancelable: false, state: entries[at]!.state });
 };
@@ -1068,11 +1076,13 @@ export const history: any = {
     return entries.length;
   },
   pushState(state: unknown, _: string, url: string) {
+    leaves("push");
     entries.length = at + 1;
     entries.push({ url: new URL(url, entries[at]!.url), state, key: String(++keys) });
     at++;
   },
   replaceState(state: unknown, _: string, url: string) {
+    leaves("replace");
     entries[at] = { url: new URL(url, entries[at]!.url), state, key: entries[at]!.key };
   },
   back: () => go(-1),
@@ -1082,6 +1092,7 @@ window.navigation = {
   get currentEntry() {
     return lost.has(entries[at]!.key) ? null : { key: entries[at]!.key };
   },
+  addEventListener: (type: string, f: any) => void (type === "navigate" && navigates.add(f)),
 };
 (globalThis as any).window = window;
 (globalThis as any).history = history;
