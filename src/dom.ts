@@ -43,9 +43,9 @@ import {
   type Reactive,
   type Signal,
 } from "./reactive";
-import { dynamicScript, isMarkup, PROPERTIES, URL_ATTRS, baseUrl, cssKey, enumerated, markupWarning, named, scriptUrl, scriptUrlWarning } from "./elements";
+import { dynamicScript, isMarkup, PROPERTIES, UI, URL_ATTRS, baseUrl, cssKey, enumerated, markupWarning, named, scriptUrl, scriptUrlWarning } from "./elements";
 import { DELEGATED } from "./events";
-import { plainChildren, prop, readThrough, urlOrValue } from "./flow";
+import { plainChildren, prop, readThrough, turned, urlOrValue } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
 import { $Title as headTitle, svgTitle, type Tag } from "./head";
 
@@ -975,7 +975,7 @@ function updateRegion(r: Head) {
     const last = lastOf(r.last);
     p = last.parentNode!;
     at = last.nextSibling;
-    clearRange(p, nodeOf(r.first), last);
+    clearRange(p, nodeOf(r.first), last, v);
   }
   r.text = null;
   let f: First | null = null;
@@ -1036,8 +1036,13 @@ function updateChild(this: Binding<Element>, prev: unknown) {
     if (t !== null) {
       if (s !== prev) t.data = s;
     } else if (prev === undefined) {
-      // first render (or after non-text content); hydrating, the text is there
-      if (hy === null) el.textContent = s;
+      // first render, or after non-text content (its elements with `leave` stay until they have animated, the text
+      // after them, #644); hydrating, the text is there
+      if (hy === null) {
+        const f = el.firstChild;
+        if (f !== null && leaving?.(el, f, el.lastChild!, v)) this.text = el.appendChild(document.createTextNode(s));
+        else el.textContent = s;
+      }
       else if (process.env.NODE_ENV !== "production") hy.only(el, s);
     } else {
       const f = el.firstChild;
@@ -1116,7 +1121,7 @@ export function sinkToRegion(t: Text, src: Source) {
 function replaceChildren(b: Binding<Element>) {
   const el = b.el;
   // (emptied in one call when it is all the element holds, see clearAll)
-  if (hy === null && el.firstChild !== null) clearRange(el, el.firstChild, el.lastChild!);
+  if (hy === null && el.firstChild !== null) clearRange(el, el.firstChild, el.lastChild!, b.val);
   insertAs(b.svg, el, b.val, null);
 }
 
@@ -1152,10 +1157,10 @@ function clearAll(parent: Node, from: Node, last: Node): boolean {
   return true;
 }
 
-/** Removes the nodes from `from` to `last`, both included. */
-function clearRange(parent: Node, from: Node, last: Node) {
+/** Removes the nodes from `from` to `last`, both included; `next`: what a region shows in their place. */
+function clearRange(parent: Node, from: Node, last: Node, next?: unknown) {
   // an element written with `leave` among them: they stay until it has animated (see $leave)
-  if (leaving?.(parent, from, last)) return;
+  if (leaving?.(parent, from, last, next)) return;
   let k = from;
   for (let i = 0; i < 8 && k !== last; i++) k = k.nextSibling!;
   // a few nodes: clearing the parent is worth it only when they begin it
@@ -1203,8 +1208,17 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
   selectPending(el);
   if (tag === "a" && "href" in props) $link(el, 1);
   if (ref !== undefined) ref(el);
-  $ref(el, props.$tie);
+  (props.$tie as Tie | undefined)?.(el, props);
   return el;
+}
+
+/**
+ * In development: a component's attribute that the compiler did not see. Nothing ties it, as an app that writes none
+ * carries none of them; the server's HTML has its roles, so the page looks right (#701).
+ */
+function untied(el: Element, key: string, value: unknown) {
+  if (UI.has(key) && isSignal(typeof value === "function" ? untrack(value as () => unknown) : value))
+    console.warn(`fk: <${el.localName} ${key}> does nothing: ${key} came in an object spread on it, or through the JSX runtime. Write ${key}={…} on the element or its component, in a module built with fk's plugin (fk dev, fk build; in tests, its preload)`);
 }
 
 function setProp(el: Element, key: string, value: unknown, svg: boolean) {
@@ -1261,6 +1275,7 @@ function setProp(el: Element, key: string, value: unknown, svg: boolean) {
     }
     return;
   }
+  if (process.env.NODE_ENV !== "production") untied(el, key, value);
   // (a spread's key may be any text: setAttribute would throw, and stop the page)
   if (!named(key)) return;
   value = urlOrValue(value);
@@ -1834,6 +1849,9 @@ function setAttribute(el: Element, key: string, value: unknown) {
   }
 }
 
+/** What the compiler ties a component's element by (see uiRef in codegen.ts): called with the props the element was given. */
+type Tie = (el: Element, props: object) => void;
+
 export function $ref(el: Element, fn: unknown) {
   if (typeof fn === "function") fn(el);
 }
@@ -1852,7 +1870,7 @@ type Leaving = Node & { $l?: Animate | true; $w?: unknown[] };
  * true when it removed them itself, keeping the elements written with
  * `leave` until they have animated. Undefined in an app without `leave`.
  */
-let leaving: ((parent: Node, from: Node, last: Node) => boolean) | undefined;
+let leaving: ((parent: Node, from: Node, last: Node, next: unknown) => boolean) | undefined;
 
 /**
  * The elements whose exits started in this change: their animations read,
@@ -1863,14 +1881,17 @@ let leaving: ((parent: Node, from: Node, last: Node) => boolean) | undefined;
 let going: Leaving[] = [];
 
 /** The nodes from `from` to `last` removed, but those written with `leave`, which go once animated. */
-function leaveRange(parent: Node, from: Node, last: Node): boolean {
+function leaveRange(parent: Node, from: Node, last: Node, next: unknown): boolean {
+  // another page in the place of this one: it waits for no exit, or the two would show, one above the other
+  if (next !== undefined && next === turned.to) return false;
   // none among them: fk removes them as it does
   for (let n = from as Leaving; n.$l === undefined; n = n.nextSibling!) if (n === last) return false;
   for (let n: Leaving | null = from; n !== null; ) {
     const next: Node | null = n === last ? null : n.nextSibling;
     const a = n.$l;
     if (a === undefined) parent.removeChild(n);
-    else {
+    // (one that is leaving already goes on: its branch changed again, #636)
+    else if (n.$w === undefined) {
       // what to wait for: what its function returns (an Animation's end, a promise, a tween)
       const r = a === true ? a : a(n as Element, true);
       n.$w = [(r as Animation | null)?.finished ?? r];
@@ -1911,7 +1932,8 @@ function gone() {
           break;
         }
   for (const el of list) {
-    const rm = () => (el as Element).remove();
+    // (its `$w` too: the same element may be shown again, and leave again)
+    const rm = () => ((el.$w = undefined), (el as Element).remove());
     Promise.all(el.$w!).then(rm, rm);
   }
 }
@@ -2021,7 +2043,7 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
   }
   // what a component was given, tied to its element once it has all the rest (its id, its data-popover); not a
   // `ref`, as the component may have one of its own there (see uiRef in codegen.ts, #698)
-  $ref(el, props.$tie);
+  (props.$tie as Tie | undefined)?.(el, props);
 }
 
 // ---------------------------------------------------------------------------
@@ -2141,6 +2163,7 @@ function setLive(el: Element, from: Bag, svg: boolean, hasChildren: boolean): tr
       const read = () => live.get(own, k);
       let d = Object.getOwnPropertyDescriptor(own, k);
       if (d === undefined || d.get !== undefined) {
+        if (process.env.NODE_ENV !== "production") untied(el, k, read);
         d = { get: k === "ref" || k === "$tie" || k === "children" ? read : () => plain(k, read()), enumerable: true };
         if (/^on/i.test(k)) {
           // (a string, never set: said once, by setProp)

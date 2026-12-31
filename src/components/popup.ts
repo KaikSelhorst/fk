@@ -3,7 +3,7 @@
 // open and close it. The platform does the rest: the top layer, focus, Esc, a click outside.
 import { $exits } from "../dom";
 import { effect, onCleanup } from "../reactive";
-import { click, idOf, later, off, on, plain, put, tied, type State } from "./shared";
+import { click, idOf, later, off, on, oneValue, plain, put, tied, type State } from "./shared";
 
 type Button = [HTMLButtonElement, boolean];
 /** What a signal and a value open: its element (the last made), its buttons, tied again to each element made, the one just clicked to open it, and how many of these (and context menu areas) are in the page. */
@@ -67,12 +67,14 @@ function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) 
 /** `opens={signal}` (compiled): the button sets the signal to its `value` (true, with none), or toggles its popover. */
 export function $opens(b: HTMLButtonElement, s: State, value?: unknown) {
   if (tied(b, "opens")) return;
+  if (process.env.NODE_ENV !== "production") oneValue(b, "opens", s, value);
   button(b, s, value, true);
 }
 
 /** `closes={signal}` (compiled): the button turns the signal off (false, or null), when it holds its `value`. */
 export function $closes(b: HTMLButtonElement, s: State, value?: unknown) {
   if (tied(b, "closes")) return;
+  if (process.env.NODE_ENV !== "production") oneValue(b, "closes", s, value);
   button(b, s, value, false);
 }
 
@@ -89,7 +91,7 @@ type Moving = HTMLElement & {
   /** What its `enter` returned as it opened; and what takes back its exit, and that (see shut). */
   $n?: unknown;
   $x?: () => void;
-  /** A dialog's: its signal off, if it is what holds it open. */
+  /** Its signal off, if it is what holds it open. */
   $c?: () => void;
   /** What the focus goes back to once it closes (see opened); `$b` is its button, the last one tied. */
   $r?: HTMLElement;
@@ -199,14 +201,16 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
       const r = (d as HTMLDialogElement).getBoundingClientRect();
       if (e.target === d && (d as HTMLDialogElement).getAttribute("closedby") === "any" && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close();
     });
+  /** The heading's id fk named it by; null, none yet. */
+  let named: string | null = null;
   const show = () => {
     if (!on(s, value, false)) return;
     if (d.open) return void again(d);
     // made with its signal on: open once it is in the page (the change that made it puts it in)
     if (!d.isConnected) return void queueMicrotask(() => d.isConnected && show());
-    // its first heading names it, unless the app named it
-    const h = d.hasAttribute("aria-labelledby") || d.hasAttribute("aria-label") ? null : d.querySelector("h1,h2,h3,h4,h5,h6");
-    if (h !== null) d.setAttribute("aria-labelledby", idOf(h));
+    // its first heading names it, unless the app named it; one made again since (its content behind a condition), too (#612)
+    const h = d.getAttribute("aria-labelledby") !== named || d.hasAttribute("aria-label") ? null : d.querySelector("h1,h2,h3,h4,h5,h6");
+    if (h !== null) d.setAttribute("aria-labelledby", (named = idOf(h)));
     opened(d, t);
     d.showModal();
     enter(d);
@@ -241,8 +245,13 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   // what it was shown from, its anchor (a browser without ToggleEvent's source: its button), for its exit
   let from: HTMLElement | undefined;
   (el as Moving).$p = () => put(st, value);
+  (el as Moving).$c = () => void (on(st, value, false) && off(st, value));
   const hide = () => (el.hidePopover(), inside(el, true));
   el.addEventListener("beforetoggle", (e) => {
+    // closing with the focus in it: back where it was. The platform does it for the first one open alone, not
+    // for one in another (a select in a panel, #683; a submenu, #124) nor a manual one, and does not scroll to it
+    // either. Not at Esc's keydown: what it closes may be another, with the focus not in it (a tip, #666)
+    if ((e as ToggleEvent).newState === "closed" && el.contains((el.getRootNode() as Document).activeElement)) backOf(el)?.focus({ preventScroll: true });
     // shown again by fk for its exit, or hidden during it: fk's own, not the platform's
     if (gone || el.hasAttribute("data-closing")) return;
     platform = true;
@@ -314,6 +323,7 @@ const reset = (e: Event) => {
  */
 export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
   if (tied(area, "contextmenu")) return;
+  if (process.env.NODE_ENV !== "production") oneValue(area, "contextmenu", s, value);
   const t = slot(s, value);
   // a pointer pressed in it, not yet released (its release found anywhere: it may leave the area), and
   // the menu to open once it is

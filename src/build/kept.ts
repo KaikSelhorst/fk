@@ -20,7 +20,7 @@ export function named(code: string, names: string[], loader: "tsx" | "ts" | "js"
   const out = new Bun.Transpiler({ loader, trimUnusedImports: true, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(`import { ${names.join(", ")} } from "${PROBE}";\n${code}`);
   const found = new Set(importsOf(out).flatMap((d) => (d.spec === PROBE ? d.named.map(([, l]) => l) : [])));
   // (an eval's text is code: what has one names what is in its texts too. Bun's output has no comments)
-  if (EVAL.test(out)) for (const n of names) if (new RegExp(`(?<![\\w$\\u0080-\\uffff.])${n.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`).test(out)) found.add(n);
+  if (EVAL.test(out)) for (const n of names) if (new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)${n.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`).test(out)) found.add(n);
   return found;
 }
 

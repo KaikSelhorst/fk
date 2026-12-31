@@ -27,6 +27,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   property or none, as in the browser: `red;position:fixed` set the others too, and
   a quote or a bracket not closed took the properties after it. Left out of the HTML,
   with a warning in development; `!important` too, which only the server applied. (#416)
+- `menu`, `option`: an item or an option on a `<button>` does not send the form its list is in.
+  Choosing one sent it, and Enter in a field chose the first one, with the menu or the list
+  closed. One with a `type`, a `name`, a `form`, a `formaction`, or a form of its own in the
+  list, stays as written. (#654, #695)
 - Sessions: with two processes on one `sqliteStore()` file (two instances, a new
   version starting while the old one stops), each waits its turn, 5 s at most; a
   request that met the other's write was a 500, `database is locked`. (#417)
@@ -36,11 +40,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `store()`: a setter runs on every write, as on a plain object; it did not when
   its getter already gave the value written. Such a write to a property with only
   a getter is now a TypeError, as any other. (#418)
+- `popover`, `listbox`: one inside another (a select in a panel of filters), or one with
+  `data-popover="manual"`, gives the focus back to its button as it closes; it was left on
+  `<body>`. (#683)
+- `menu`: Esc with a submenu that the pointer opened, or a tip on an item, closes that and
+  leaves the focus in the menu; it went to the menu's button, and ↓ and ↑ did nothing. (#666)
 - Components: in a right-to-left page ← and → follow the screen in a horizontal
   listbox too. (#419)
 - `menu`: of several buttons for one menu, the focus goes back to the one that opened it,
   not to the last one written, with the page scrolled to it. Opened by a right click or by
   your code, to what had the focus. (#605)
+- `menu`: a submenu that covers its item, as near the window's edge, stays closed after ←
+  or Esc with the pointer there: it opened again 150 ms later. (#684)
+- `menu`: a submenu stays open once the pointer is in it, whatever items it crossed on its
+  way: it closed under the pointer. (#685)
 - `modal`: a dialog opened from a submenu, a context menu, an item's `onClick` or a dialog
   that it takes the place of gives the focus back to what that was opened from; it was left
   on `<body>`. (#606)
@@ -50,6 +63,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Components: a menu, a dialog, a popover, a context menu, a toast or a tab in a list's
   row goes with its row. Each was kept in memory, the menu's and the dialog's elements
   with it, for as long as the page was open: 5000 rows with a menu left 40,000 nodes. (#603)
+- `role="toolbar"`: a text field or a select in it is a stop of its own in the Tab order, and
+  the arrow keys go between the other controls; from the field, the keyboard could not get
+  to them. (#716)
+- `role="toolbar"`, `role="menubar"`: the controls of a dialog written in one (and of a popover,
+  in a menubar) are the dialog's: Tab goes through them. (#717)
 - Server: a carriage return in a text or an attribute (a `<textarea>`'s line
   breaks, sent as CRLF) is in the page as `&#13;`: the HTML parser dropped it,
   and hydration warned of a mismatch in `fk dev`. (#420)
@@ -80,6 +98,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Router: a link clicked as soon as the mouse is over it asks for its data once; a
   load that redirected or failed was asked again after the click, and that answer,
   kept 3 s, sent a reader who had just signed in back to the sign-in page. (#457)
+- `listbox`: a select in a `<label>` with its button closes once an option is clicked; the
+  browser clicked the button too, and it opened again. (#694)
+- `listbox`, `combobox`: a `disabled` option (a `<button>`) is passed over by the keys; it was
+  chosen. (#705)
+- `listbox`: the ContextMenu key and Shift+F10 open the menu of the chosen option's
+  `contextmenu`, under it; the browser's own showed. (#708)
 - An image, a font, a sound or a video only a `load` imports (or any code of the
   server's) is sent to the browser: with `fk build` its URL was a 404 (`--static`,
   `--compile` and `--target cloudflare` too), and in `fk dev` the file's path on
@@ -89,10 +113,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
   disk now needs `with { type: "file" }`. (#456)
 - `--target cloudflare`: an image a component imports has its URL on a prerendered
   page, and on every page with `--base`. (#460)
+- `leave`: an exit plays when a text takes the element's place and the branch is all its
+  parent holds (`{saved.value ? <b leave={out}>Saved</b> : "Save"}`); it was skipped. (#644)
+- `leave`: an element that is leaving is left to its exit when its branch changes again; the
+  exit started over, and `leave` ran once more. (#636)
 - Compiler: a returned ternary or `&&` with a `//` comment in it, a comment
   before its parentheses, or two pairs of them (`return ((…) as any)`), is live;
   it was read once. The same in a concise arrow component and a `<For>`'s row,
   and a `.map()` with a `//` comment in it keeps its rows. (#421)
+- `combobox`: a press on its list leaves the focus in the input; it went to `<body>`, and a list
+  shown while the input has the focus was gone before the click chose anything. (#667)
+- `combobox`: with its list in a popover that is closed, Enter sends the form and ↓ opens the
+  list; Enter chose an option that was not on the screen. (#649)
+- `combobox`: an input made after its options, or made again, has its `aria-activedescendant` at
+  once. (#724)
 - Compiler: `(cond && <A />) || <B />` shows `B` when `cond` is falsy; a branch in
   parentheses was always true to the `||`, `??`, `===` or `?` after it. (#424)
 - Server: content that fails in an `<ErrorBoundary>` leaves none of its head tags,
@@ -133,6 +167,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   opened; it showed as if the load had passed. (#425)
 - Router: a navigation to a page that fails (a 404) while a layout above it still
   loads shows its error page, once the layout is there; it showed a 500. (#426)
+- `leave`: a page change waits for no exit, also not for that of an element at the page's root: the
+  two pages showed one above the other until it ended. (#637)
 - Routes: a page left before it showed (its data still on its way, its layout
   slow, its layout failed) no longer shows that visit's data, or its failure, on
   a later one: each visit asks the server. (#429)
@@ -170,6 +206,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Sessions: with a store, a server function that returns right after
   `session().set()` or `update()` sends its cookie; it answered 500, and no one
   could sign in. (#481)
+- `listbox`: Tab closes a select, its list in a popover, and goes on to the next field; the list
+  stayed open over it. (#668)
+- `listbox`: a select whose options come after it opens shows the chosen one, not the top of its
+  list. (#655)
 - Uploads: a file's name never has a path: `../dist/server.js`, sent by a client
   that is no browser, is `server.js`. The docs' example wrote with the name as
   sent. (#474)
@@ -190,6 +230,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   documented. Any request did, a page marked `public` for a CDN too, whose answer
   then had the reader's `Set-Cookie`; `fk dev` now says when an answer has both.
   (#484)
+- `tabpanel`: a link to what is in a panel not shown (`#api-keys`), or the page opened at that
+  address, selects its tab, as the browser opens a `<details>`; nothing happened. (#707)
 - Forms: the cookie that brings a form's result back is `__Host-fk-form`, which a
   browser refuses from a sibling subdomain, and the minute it lasts is signed with
   it. One the server had signed for someone else was taken from anyone, for ever.
@@ -197,6 +239,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - i18n: the root reads an `Accept-Language`'s first 20 tags, and works each
   locale's script out once: a header of 15 kB cost up to 35 ms of CPU for each `GET
   /`. (#478)
+- `modal`: a dialog whose heading is behind a condition (`{person.value && <h2>…</h2>}`) has
+  its name each time it opens, not only the first. (#612)
 - WebSockets: a message has a limit, 1 MB or the file's `maxSize`, and a browser
   that stops reading is closed once more than 1 MB waits for it, or the file's
   `maxQueue`. Both were Bun's 16 MB: one message to 80 such connections took 1.3
@@ -225,6 +269,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk build`: `if (typeof window === "undefined") a(); else b();` at a module's
   top, without braces, stopped the build, and inside another `if` ran `b()` when
   that one was false (#547)
+- Docs: what the components compare a `value` by: the item itself will do while it is the same
+  object, and its id where a load makes new ones. (#712)
 - A name with a letter outside ASCII (`ação`, `Título`) is read as any other. `fk
   build` stopped with "No matching export", or left out what `import configuração
   from` names; a component given `({ ação })`, or called `Índice`, read its props
@@ -271,6 +317,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   page's: what it uses of a module the page has too stopped the build ("No matching
   export"), and one exported by another name (`export { load as again }`) was not there
   in the browser (#564)
+- `menu`: a dialog written in it, beside the item that opens it, is shown, behind a condition too
+  (`{about.value && <dialog modal={about}>}`): the menu stays open under it and closes with
+  it; it closed at once, with the dialog in it. The dialog's buttons
+  are no items of the menu's, and its keys are its own. (#718)
 - A comment between the names of an `import { … }` or an `export { … }`
   (`posts, // for load`): the name after it was not known, so the page's script stopped
   in the browser (`site is not defined`), or the build did (#572)
@@ -303,6 +353,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In a `.js` or `.jsx` module with an export only `load` uses, an import that nothing
   names loads its module in the browser again, for what it does then
   (`customElements.define(…)`), as it does in one with nothing of the server's (#590)
+- Docs: the example of a dialog open on an item keeps its text while its exit plays, with a
+  `memo` of the last item. (#719)
 - What is for the server is no longer sent when the side is asked inside a function by a
   constant of its own (`const isServer = typeof window === "undefined"`), by
   `!globalThis.window` or `"window" in globalThis`, by a `let` that nothing writes to, or
@@ -360,6 +412,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
   down waited 5 s. An exit now waits for the animations that start with it, and plays once
   when the signal goes on to another dialog's value meanwhile. (#600)
+- `tabpanel`: a form stopped by a field in a panel not shown shows that panel, with the focus on
+  the field and the browser's message; the button seemed to do nothing. (#650)
 - Tabs in two pages of `renderToString` put in one: each panel has the name of its own tab, not of
   the first page's (they had the same ids). (#662)
 - `tab`, `tabpanel`: a `value` with half an emoji (a text cut with `slice`) no longer answers the
@@ -401,14 +455,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In Firefox, Back and Forward go to the page of the address at an entry the browser has lost
   (`navigation.currentEntry` is `null`), scrolled as it was left. The address changed and the page
   did not, and no link worked after it. (#709)
+- A field with a tip (`shows`) or a `contextmenu` keeps its `value`: an `<input>`, a `<select>`, a
+  `<textarea>`, a `<progress>`, a `<meter>` or a `<button name>`, also one a component spreads its
+  props on. It was empty, saving the form erased it, and its tip never showed. A `value` read from
+  a signal builds there too. (#692)
+- `value={c.value}`, of an item `{ value, label }` of a `.map()` or a `<For>`, or of a prop named
+  `value`, is no build error on an `option`, a `tab` or a `<details>`. (#697)
+- `fk dev` warns of a button with a tip and a `toggle`, `opens` or `closes` that share one `value`,
+  where the signal of one holds a boolean: it is never that value. (#691)
 - The same of an object in another (`config.side.isServer`), of a key asked as a text
   (`env["isServer"]`), of one that is a function or a getter (`env.onServer()`), and of an object with
   any type after it, or with a `...` before the key. A key given again by a name that is worked out
   (`[name]: true`) no longer leaves out what the page asks for. (#678)
 - And of one with a type, a `!` or parentheses on it: `(env as any).isServer`, `env!.side!.isServer`.
   `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
+- A name right after `...` is seen. `{ ...plans.pro }`, of an `import * as plans`, was `undefined` in
+  a built page; a `.map()` whose rows read `[...props.names]` or `{ ...item }` before their JSX did not
+  update as those changed; and `[...process.env.SECRET]` in the page's code was no build error. (#720)
 - And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
   `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
+- Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
+  (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
 ### Changed
 
