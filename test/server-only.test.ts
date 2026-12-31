@@ -1186,6 +1186,57 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
     expect(asked.filter((k) => !b.marks.includes(`KEEP_${k}`))).toEqual([]);
   }, 30_000);
 
+  test("a side asked of an object with another name, in the page or in a module: followed, in a function too; not where either name changes it, or gives it to what may (#687)", () => {
+    type Row = [declares: string, asks: string, before?: string];
+    const flat = "const env: any = { isServer };";
+    const deep = "const config: any = { side: { isServer }, list: [1] };";
+    const held = "const side: any = { isServer };\nconst config: any = { side, api: 1 };";
+    const gone: Row[] = [
+      [`${flat}\nconst config = env;`, "config.isServer"], [`${flat}\nconst config = env;`, "env.isServer"], [`${flat}\nconst config = env;`, "env.isServer", "config.port = 1;"], [`${flat}\nconst config = Object.freeze(env);`, "config.isServer"],
+      [held, "config.side.isServer"], [held, "side.isServer"], [held, "config.side.isServer", "track(JSON.stringify(config));"], ["const side = { isServer };\nconst config = Object.freeze({ a: { side } });", "config.a.side.isServer"], ["const side = { isServer };\nconst config = { on: side } as any;", "config.on.isServer"],
+      [`${deep}\nconst { side } = config;`, "side.isServer"], [`${deep}\nconst side = config.side;`, "config.side.isServer"], [`${deep}\nconst { side: on } = config;`, "on.isServer"], [`${flat}\nconst a = env;\nconst b = { a };\nconst { a: c } = b;`, "c.isServer"],
+      [deep, "config.side.isServer", "((x: any) => x.push(2))(config.list);"], [`${deep}\nconst all = { ...config };`, "all.side.isServer"],
+      // in a function
+      [deep, "side.isServer", "FN const { side } = config;"], [deep, "side.isServer", "FN const side = config.side;"], [deep, "on.isServer", "FN const { side: on }: { side: any } = config;"], [deep, "on.isServer", "FN const on = config.side as any"], [flat, "c.isServer", "FN const c = env;"],
+    ];
+    const set = "const set = (x: any) => { x.isServer = true; };\n";
+    const stay: Row[] = [
+      [`${flat}\nconst config = env;`, "env.isServer", "config.isServer = true;"], [`${flat}\nconst config = env;`, "config.isServer", "env.isServer = true;"], [`${flat}\nconst config = env;`, "env.isServer", 'Object.assign(config, JSON.parse("{}"));'],
+      [held, "side.isServer", "config.side.isServer = true;"], [held, "config.side.isServer", "side.isServer = true;"], [held, "config.side.isServer", `${set}set(side);`], [held, "side.isServer", "((x: any) => { x.side.isServer = true; })(config);"], [held, "config.side.isServer", "config.side = { isServer: true };"],
+      [`${deep}\nconst { side } = config;`, "config.side.isServer", `${set}set(side);`], [`${deep}\nconst all = { ...config };`, "config.side.isServer", `${set}set(all.side);`], [`${deep}\nconst { ...all } = config;`, "config.side.isServer", "all.side.isServer = true;"],
+      [flat, "env.isServer", "const all = [env];\nfor (const e of all) e.isServer = true;"], [`${flat}\nconst config = Math.random() < 2 ? env : {};`, "env.isServer", "config.isServer = true;"], [`${flat}\nconst config = { get: () => env };`, "env.isServer", "config.get().isServer = true;"],
+      [flat, "env.isServer", "(() => { const c = env; c.isServer = true; })();"], [deep, "config.side.isServer", `${set}(() => { const { side } = config; set(side); })();`],
+      // in a function: written to there, another's of that name, and what is not all of the line
+      [deep, "side.isServer", "FN const { side } = config;\nside.isServer = true;"], [deep, "side.isServer", "FN const { side } = { side: { isServer: true } };"], [deep, "on.isServer", "FN const on = config.side\n && config.list as any;"], [deep, "on.isServer", "FN const on = config.side as any && config.list;"],
+    ];
+    const all = [...gone, ...stay];
+    const files: Record<string, string> = { "lib/track.ts": "export const track = (...a: any[]) => void ((globalThis as any).seen ??= []).push(a);\n" };
+    const asked: string[] = [];
+    all.forEach(([declares, asks, before = ""], i) => {
+      const own = (text: string) => text.replace(/\b(isServer|side|env|config|list|all)\b/g, `$1${i}`);
+      const code = own(`const isServer = typeof window === "undefined";\n${declares}`);
+      const names = [...code.matchAll(/^const (?:\{ (?:\w+: |\.{3})?(\w+) \}|(\w+))/gm)].map(([, a, b]) => a ?? b!);
+      files[`lib/env${i}.ts`] = `${code}\nexport { ${names.join(", ")} };\n`;
+      // in the page, by name from another module, and by that module's namespace
+      for (const at of ["P", "M", "N"]) {
+        const k = `${at}${i}_`;
+        asked.push(k);
+        files[`lib/db_${k}.ts`] = `${L}export const db = connect("SECRET_${k}");\n`;
+        const [fn, first] = before.startsWith("FN ") ? [true, before.slice(3)] : [false, before];
+        const run = own(`${first}\nif (${asks})`) + ` db.on("x", track);\nelse track("KEEP_${k}");\n`;
+        const by = at === "P" ? `${code}\n` : at === "M" ? `import { ${names.join(", ")} } from "../lib/env${i}";\n` : `import * as ns from "../lib/env${i}";\nconst { ${names.join(", ")} } = ns;\n`;
+        files[`routes/${k}.tsx`] = `${by}import { db } from "../lib/db_${k}";\nimport { track } from "../lib/track";\n${fn ? `function go() {\n${run}}\ngo();\n` : run}export const load = () => db.posts().length;\nexport default () => <p>x</p>;\n`;
+      }
+    });
+    const b = built(files);
+    const isSent = (k: string) => +k.slice(1, -1) >= gone.length;
+    expect([b.err, asked.filter((k) => b.marks.includes(`SECRET_${k}`) !== isSent(k)).map((k) => [k, all[+k.slice(1, -1)]])]).toEqual(["", []]);
+    expect(asked.filter((k) => !b.marks.includes(`KEEP_${k}`))).toEqual([]);
+    // a namespace with another name
+    const ns = (before: string) => built({ "lib/env.ts": 'const isServer = typeof window === "undefined";\nexport const side: any = { isServer };\n', "lib/db.ts": `${L}export const db = connect("SECRET_NS");\n`, "routes/a.tsx": `import * as ns from "../lib/env";\nimport { db } from "../lib/db";\nconst all = { ns };\n${before}\nif (ns.side.isServer) db.on("x", console.log);\nelse console.log("KEEP_NS");\nexport const load = () => db.posts();\nexport default () => <p>x</p>;\n` }).marks;
+    expect([ns("console.log(1);"), ns("((x: any) => { x.isServer = true; })(all.ns.side);")]).toEqual([["KEEP_NS"], ["KEEP_NS", "SECRET_NS"]]);
+  }, 30_000);
+
   test("a name is read as the side's only where it is that one: not a parameter, a key, or one that is written to (#585)", () => {
     const b = built({
       "lib/side.ts": 'export const isServer = typeof window === "undefined";\n',
@@ -1232,6 +1283,8 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
       ["const o = { isServer: 1, ...isServer && { a: 1 } }\nstart(o)"], ["start([1, ...isServer ? [db.url] : []])"], ['start("p", ...isServer ? [db.url] : [])'],
       // `window`: another's, or given
       ['if (isServer) db.on("x"); else start("p");\nconst kind = (w) => typeof w;\nif (!isServer) start(kind(window), Object.keys({ window: 1 }));'], ['const f = (window) => (isServer ? "no" : "p");\nif (isServer) db.on("x"); else start(f());'], ['const f = ({ window }) => (isServer ? "no" : "p");\nif (isServer) db.on("x"); else start(f({}));'], ['function f() { const window = undefined; return isServer ? "no" : "p"; }\nstart(f());'], ['try { throw undefined; } catch (window) { start(isServer ? "no" : "p"); }'],
+      // another name, in a function
+      ['(() => {\n  const e = env\n  start(e.n)\n  if (e.server) db.on("x"); else start("p")\n})()'], ['(() => {\n  const o = { env }, { server } = env\n  e(env)\n  function e(e) { if (e.server) start(server); else start("p"); }\n})()\nif (isServer) db.on("x")'], ['const f = () => { const e = env; return { e, k: { server: e.server }, "t": `${e.server}` }; };\nif (isServer) db.on("x")\nstart(f())'],
       // a key that is written to
       ['[env.server] = [true];\nstart(env.server);'], ["({ a: env.server } = { a: true });\nstart(env.server);"], ["for (env.server of [true]);\nstart(env.server);"], ["for ([env.server = 2] of [[]]);\nstart(env.server);"], ['const { a = env.server } = {};\nif (env.server) db.on("x"); else start(a);'],
       ['const own = { server: isServer, set(k, v) { this[k] = v; } };\nown.set("server", true);\nstart(own.server);'], ['function set(k, v) { this[k] = v; }\nconst own = { server: isServer, set };\nown.set("server", true);\nstart(own.server);'], ["const own = { server: isServer, n: 1, up() { return this.n; } };\nif (own.server) db.on(1); else start(own.up());"],

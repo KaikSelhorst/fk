@@ -19,6 +19,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Sessions: with two processes on one `sqliteStore()` file (two instances, a new
   version starting while the old one stops), each waits its turn, 5 s at most; a
   request that met the other's write was a 500, `database is locked`. (#417)
+- `modal`: a dialog open inside another, or in a popover, closes with it. It stayed open
+  unseen, its signal on: the page did not answer the next click, or any, with
+  `closedby="none"`. (#703)
 - `store()`: a setter runs on every write, as on a plain object; it did not when
   its getter already gave the value written. Such a write to a property with only
   a getter is now a TypeError, as any other. (#418)
@@ -393,6 +396,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`[name]: true`) no longer leaves out what the page asks for. (#678)
 - And of one with a type, a `!` or parentheses on it: `(env as any).isServer`, `env!.side!.isServer`.
   `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
+- And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
+  `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
 
 ### Changed
 
