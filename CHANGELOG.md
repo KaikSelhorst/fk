@@ -482,6 +482,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   update as those changed; and `[...process.env.SECRET]` in the page's code was no build error. (#720)
 - And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
   `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
+- `Suspense`: what is scrolled in it (a list, a `VirtualList`, a `<textarea>`, a drawer in a `Portal`)
+  is where it was once it has waited again. It was at its top, and a `VirtualList` empty. (#752)
 - `listbox`: in a dialog written in a popover, choosing an option leaves both open. It closed the
   popover, and the dialog with it. (#734)
 - `tooltip`: a tip closes when a list in another order (a poll, a sort) takes its row from under
@@ -498,6 +500,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   itself once the row was back, and a menu took the focus. (#737)
 - `VirtualList` takes `by`, the key of an item, as `<For>` does (`by={(user) => user.id}`): the row with
   the focus, or with a dialog open in it, keeps its item in a list fetched again too. (#759)
+- Router: a link to a `#section` of another page goes to that page's, when the page it leaves has an
+  element of the same `id` too and the next one loads something first. It stopped at the old one's place. (#766)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
