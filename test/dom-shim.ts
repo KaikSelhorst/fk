@@ -213,7 +213,7 @@ class MNode {
     // layer (no longer modal, still open), as the browser does
     for (const p of [...showing]) if (!p.isConnected) p.hide(false, false);
     // what was scrolled in it is at its top, with no event (moveBefore() keeps it, #752)
-    for (const e of n.nodeType === 1 ? [n as any, ...n.querySelectorAll("*")] : []) if (e.scrollTop || e.scrollLeft) e.scrollTop = e.scrollLeft = 0;
+    for (const e of n.nodeType === 1 ? [n as any, ...n.querySelectorAll("*")] : []) e.scrolledAt = [0, 0];
     // (nor is it focused once it is put back)
     if (focused !== null && !focused.isConnected) focused = null;
     for (const t of [...topLayer]) if (t.modal && !t.isConnected) topLayer.splice(topLayer.indexOf(t), 1), (t.modal = false);
@@ -454,11 +454,23 @@ class MElement extends MNode {
   }
 
   // focus
-  scrollTop = 0;
-  scrollLeft = 0;
+  // where it is scrolled to, on the prototype as in the browser
+  scrolledAt = [0, 0];
   scrolledHow: string | undefined;
+  get scrollTop() {
+    return this.scrolledAt[1]!;
+  }
+  set scrollTop(y: number) {
+    this.scrolledAt[1] = y;
+  }
+  get scrollLeft() {
+    return this.scrolledAt[0]!;
+  }
+  set scrollLeft(x: number) {
+    this.scrolledAt[0] = x;
+  }
   scrollTo(o: { top: number; left: number; behavior?: string }) {
-    if (this.isConnected) (this.scrollTop = o.top), (this.scrollLeft = o.left), (this.scrolledHow = o.behavior);
+    if (this.isConnected) (this.scrolledAt = [o.left, o.top]), (this.scrolledHow = o.behavior);
   }
   focus(_?: { preventScroll?: boolean }) {
     if (focusable(this)) setFocus(this);

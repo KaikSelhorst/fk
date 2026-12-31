@@ -2520,8 +2520,8 @@ export function Suspense(props: { fallback?: any; children?: any }) {
   return out;
 }
 
-/** Where each was scrolled, of what a Suspense took out of the page (see scrolls). */
-let scrolled: WeakMap<Element, ScrollToOptions> | undefined;
+/** What a Suspense took out of the page scrolled, and what puts each back where it was (see scrolls). */
+let scrolled: WeakMap<Element, () => void> | undefined;
 
 /**
  * Notes what is scrolled in the nodes `from` to `to`, as a Suspense takes them out of the page: there the browser puts
@@ -2531,13 +2531,36 @@ let scrolled: WeakMap<Element, ScrollToOptions> | undefined;
 function scrolls(from: Node, to: Node, back = false) {
   if (!from.isConnected || (back && scrolled === undefined)) return;
   const see = (e: Element) => {
-    const at = back && scrolled!.get(e);
-    if (at) e.scrollTo(at);
-    if (!back && (e.scrollTop || e.scrollLeft)) (scrolled ??= new WeakMap()).set(e, { top: e.scrollTop, left: e.scrollLeft, behavior: "instant" });
-    else scrolled?.delete(e);
+    if (back) scrolled!.get(e)?.();
+    else if (e.scrollTop || e.scrollLeft) return void (scrolled ??= new WeakMap()).set(e, placed(e));
+    scrolled?.delete(e);
   };
   for (let n: Node | null = from; n !== null; n = n === to ? null : n.nextSibling)
     if (n.nodeType === 1) see(n as Element), (n as Element).querySelectorAll("*").forEach(see);
+}
+
+/**
+ * `el`, about to be out of the page: its place is kept, and is what the app reads and sets on it meanwhile. An effect of
+ * the app's that puts it at its top as something changes runs after the Suspense, when that would do nothing.
+ */
+function placed(el: Element): () => void {
+  const e = el as { -readonly [K in "scrollTop" | "scrollLeft" | "scrollTo" | "scroll"]?: any } & Element;
+  const at = { top: e.scrollTop as number, left: e.scrollLeft as number };
+  // in the page (put back by the Suspense, or by a branch of the app's): the browser's own again
+  const free = () => e.isConnected && delete e.scrollTop && delete e.scrollLeft && delete e.scrollTo && delete e.scroll;
+  const own = (name: "scrollTop" | "scrollLeft", k: "top" | "left") => ({
+    configurable: true,
+    get: () => (free() ? e[name] : at[k]),
+    set: (v: number) => void (free() ? (e[name] = v) : (at[k] = v)),
+  });
+  const to = { configurable: true, value: (x: any, y: any) => void (free() ? e.scrollTo(x, y) : Object.assign(at, typeof x === "object" ? x : { left: x, top: y })) };
+  Object.defineProperties(e, { scrollTop: own("scrollTop", "top"), scrollLeft: own("scrollLeft", "left"), scrollTo: to, scroll: to });
+  return () => {
+    if (!free()) return;
+    e.scrollTo({ ...at, behavior: "instant" });
+    // at its top now: no event tells it, the browser put it there before
+    if (!e.scrollTop && !e.scrollLeft) e.dispatchEvent(new Event("scroll"));
+  };
 }
 
 function suspense(props: { fallback?: any; children?: any }, b: Boundary) {
