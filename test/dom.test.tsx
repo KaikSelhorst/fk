@@ -300,6 +300,48 @@ describe("dom", () => {
     expect(chosen()[4]).toBe("a");
     stop();
   });
+  test("a <select> given no value shows its option of \"\", a disabled one too, unless another is written `selected` (#769)", () => {
+    const value = signal<string | undefined>(undefined);
+    const late = signal<string[]>([]);
+    const all = signal<string[]>([]);
+    const Pick = (p: { value?: string; size?: number; children?: Children }) => <select value={p.value} size={p.size}>{p.children}</select>;
+    const Given = (p: Record<string, unknown>) => <select {...p} />;
+    const Choose = () => <option value="" disabled>Choose a plan</option>;
+    const root = container();
+    const stop = render(
+      <form>
+        <Pick><option value="" disabled>Choose a plan</option><option>Free</option></Pick>
+        <Pick><option>Free</option><option value="" disabled>Choose a plan</option></Pick>
+        <Pick><Choose /><option selected>Team</option></Pick>
+        <Pick size={3}><option value="">Any</option><option>Free</option></Pick>
+        <select value={value}><option value="" disabled>Choose a plan</option><option>Free</option></select>
+        <Pick><Choose />{() => late.value.map((p) => <option>{p}</option>)}</Pick>
+        <Pick>{() => all.value.map((p) => <option value={p} disabled={p === ""}>{p}</option>)}</Pick>
+        <Given value={undefined}><option value="" disabled>Choose a plan</option><option>Free</option></Given>
+        <Given><option value="" disabled>Choose a plan</option><option>Free</option></Given>
+        <Given value="Free"><option>Team</option><option>Free</option></Given>
+      </form>,
+      root,
+    );
+    const selects = [...root.querySelectorAll("select")] as HTMLSelectElement[];
+    const chosen = () => selects.map((el) => (el.selectedIndex < 0 ? null : el.value));
+    // (the last but one has no `value` written: the browser's, which passes over a disabled one)
+    expect(chosen()).toEqual(["", "", "Team", "", "", "", null, "", "Free", "Free"]);
+    batch(() => ((late.value = ["Free", "Team"]), (all.value = ["", "Free"])));
+    expect(chosen()).toEqual(["", "", "Team", "", "", "", "", "", "Free", "Free"]);
+    // what a reset goes back to
+    expect(selects.map((el) => [...el.options].filter((o) => o.defaultSelected).map((o) => o.value))).toEqual([[""], [""], ["Team"], [""], [""], [""], [""], [""], [], ["Free"]]);
+    value.value = "Free";
+    expect(chosen()[4]).toBe("Free");
+    value.value = undefined;
+    expect(chosen()[4]).toBe("");
+    // the reader's pick stays as the options change
+    selects[6]!.value = "Free";
+    selects[6]!.dispatchEvent(new Event("change"));
+    all.value = ["", "Free", "Team"];
+    expect(chosen()[6]).toBe("Free");
+    stop();
+  });
   test("a server function given as a value is never called: a form's action is its URL (#490)", () => {
     let calls = 0;
     const fn = Object.assign(async () => void calls++, { url: "/__fk/fn/lib%2Ff.ts%23wipe" });

@@ -41,11 +41,14 @@ const Pick = (p: { name: string; value?: string; multiple?: boolean; size?: numb
 const Written = (p: { name: string; value?: string; multiple?: boolean }) => (
   <select name={p.name} value={p.value} multiple={p.multiple}><option value="">Choose one</option><option selected>S</option><option>M</option><option selected={p.multiple}>L</option></select>
 );
+const Ask = (p: { name: string; value?: string }) => (
+  <select name={p.name} value={p.value} required><option value="" disabled>Choose one</option><option>S</option></select>
+);
 export default () => (
   <form>
     <Check name="check" type="checkbox" /><Check name="radio" type="radio" />
     <Pick name="pick" /><Pick name="many" multiple /><Pick name="list" size={3} />
-    <Written name="written" /><Written name="all" multiple />
+    <Written name="written" /><Written name="all" multiple /><Ask name="ask" />
     <progress value={undefined} />
   </form>
 );`,
@@ -67,7 +70,7 @@ for (let i = 0; !(await fetch(base).then((r) => r.ok, () => false)); i++) {
   await Bun.sleep(50);
 }
 
-const SENT = (doc: string) => `JSON.stringify([...new FormData(${doc}.querySelector("form"))]) + ", progress " + ${doc}.querySelector("progress").position`;
+const SENT = (doc: string) => `JSON.stringify([...new FormData(${doc}.querySelector("form"))]) + ", progress " + ${doc}.querySelector("progress").position + ", asks " + (${doc}.querySelector("[name=ask]").value === "")`;
 let failed = false;
 for (const b of browsers) {
   const d = await drive(b);
@@ -95,6 +98,7 @@ for (const b of browsers) {
   await Bun.sleep(500);
   const server = await d.eval<string>(`(async () => { const doc = document.implementation.createHTMLDocument(); doc.documentElement.innerHTML = await (await fetch("/form")).text(); return ${SENT("doc")}; })()`);
   check("no value given: what the form sends, loaded", await d.eval(SENT("document")), server);
+  check("no value given: the option of \"\" is the one shown, a disabled one too", server.endsWith("asks true"), true);
   await d.navigate(base + "/");
   await Bun.sleep(300);
   await d.eval(`(document.querySelector("a").click(), 0)`);

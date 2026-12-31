@@ -1769,11 +1769,11 @@ function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
     if (key === "value" && valued(el)) return (el as unknown as Element).removeAttribute(key);
     value = key === "preservesPitch" ? true : key === "volume" || key.endsWith("aybackRate") ? 1 : "";
   }
-  // a <select> made with no value given: the browser's to choose (an option written `selected`, else the first), as in
-  // the server's HTML
+  // a <select> made with no value given: what the server's HTML has (see unset)
   const own = none && key === "value" && el.nodeName === "SELECT" && !("$$value" in el);
   if (hy !== null && hy.stays(el as unknown as Element, key, own ? null : value)) value = el[key];
-  else if (!own && (key !== "value" || el.nodeName !== "INPUT" || !typing(el as unknown as HTMLInputElement, value))) el[key] = value;
+  else if (own) unset(el as unknown as HTMLSelectElement);
+  else if (key !== "value" || el.nodeName !== "INPUT" || !typing(el as unknown as HTMLInputElement, value)) el[key] = value;
   // a <select>'s value: kept, and set again when its children change (its options come
   // after it, load later, or are made again: the selected one gone, the browser picks the first)
   if (key === "value" && el.nodeName === "SELECT") {
@@ -1799,6 +1799,16 @@ const typing = (el: HTMLInputElement, value: unknown) =>
   // (NaN: a signal that holds `valueAsNumber`; it has 0 for "-0", on the way to -0.5)
   (el.value === (Number.isNaN(value) ? "" : String(value)) || (value === 0 && el.value === "-0")) && (el.getRootNode() as Document).activeElement === el;
 
+/**
+ * A <select> given no value: its option of "" ("Choose a plan", which may be disabled) is the one chosen, unless the app
+ * wrote another `selected`; with none, it is the browser's to choose. The server's HTML says the same (see its $ssel).
+ */
+function unset(el: HTMLSelectElement) {
+  const options = [...el.options];
+  const i = options.some((o) => o.defaultSelected) ? -1 : options.findIndex((o) => o.value === "");
+  if (i >= 0) el.selectedIndex = i;
+}
+
 /** Whether a <select> shows its options as a list, with none chosen until the reader does. */
 const listed = (el: HTMLSelectElement) => el.multiple || el.size > 1;
 
@@ -1823,12 +1833,13 @@ function asDefault(el: Bag, key: string, late = false) {
   if (key.startsWith("default")) el["$$" + key.toLowerCase()] = true;
   if ((key !== "value" && key !== "checked" && key !== "selected") || (hy === null && !late && el.isConnected)) return;
   if (key === "value" && el.nodeName === "SELECT") {
-    // (no value given: what is chosen is no default, the server marks none either)
-    if (el.$$value === null) return;
-    const o = (el as unknown as HTMLSelectElement).selectedOptions[0];
+    const s = el as unknown as HTMLSelectElement;
+    const o = s.selectedOptions[0];
     // (none yet: its options come after, see selectPending)
-    el.$$due = o === undefined;
-    if (o !== undefined && hy === null) o.defaultSelected = true;
+    const given = el.$$value !== null;
+    el.$$due = given ? o === undefined : s.options.length === 0;
+    // (no value given: the browser's choice is no default, the server marks none either, but for the one of "")
+    if (o !== undefined && hy === null && (given || o.value === "")) o.defaultSelected = true;
   } else if (hy !== null || el["$$default" + key]) return;
   else if (key === "checked") el.defaultChecked = el.checked;
   else if (key === "selected") el.defaultSelected = el.selected;
@@ -1847,6 +1858,7 @@ function picked(this: Bag) {
 /** Sets a <select>'s value again (see setProperty) once its options changed, if it is not the one selected. */
 function selectPending(el: Node) {
   const v = (el as unknown as Bag).$$value;
+  if (v === null && (el as unknown as Bag).$$due) unset(el as HTMLSelectElement);
   if (v != null && (el as unknown as Bag).value !== String(v)) (el as unknown as Bag).value = v;
   if ((el as unknown as Bag).$$due) asDefault(el as unknown as Bag, "value", true);
 }
@@ -2072,6 +2084,8 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
       // the element's own children, as createElement's (the server writes them with no region markers)
       // (in the element's namespace: while wiring a template, inSVG is not its)
       if (!hasChildren) children(el, getter ? () => props.children : props.children, svg && el.localName !== "foreignObject");
+      // (a <select>'s options, after its value: `<select {...props} />`)
+      selectPending(el);
     } else if (k !== "$tie") setProp(el, k, getter && !((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on, any case */ ? () => props[k] : props[k], svg);
   }
   // what a component was given, tied to its element once it has all the rest (its id, its data-popover); not a

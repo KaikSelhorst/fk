@@ -194,7 +194,7 @@ function element(tag: string, props: Record<string, unknown>, compiledChildren: 
   // a tag from data (Dynamic's component, h()): one name, as the browser's createElement takes, never markup of its own
   if (!TAG.test(tag)) throw new Error(`fk: fk expected a tag name (div, my-element) and found ${JSON.stringify(tag)}: a tag is a letter, then no space, quote, <, >, / or =`);
   // a <select>'s value: its selected option (see $ssel), not an attribute
-  const select = tag === "select" && props.value !== undefined;
+  const select = tag === "select" && "value" in props;
   let html = "<" + tag + attrs(select ? { ...props, value: undefined } : props, tag) + (tag === "a" && "href" in props ? $scur(props.href) : "");
   html += ">";
   if (VOID.has(tag)) return html;
@@ -397,10 +397,16 @@ export function $sa(name: string, value: unknown): string {
  * A `<select value>`'s options, the one with that value marked `selected`
  * (HTML has no value on a select: what it shows is its selected option). An
  * option's value is its value attribute, else its text, as browsers read it.
+ * With none given it is the option of "" ("Choose a plan": a disabled one, the
+ * browser would pass over), unless the app wrote another `selected`; `has`: a
+ * spread with no `value` in it says nothing of it.
  */
-export function $ssel(value: unknown, options: string): string {
-  const v = readThrough(value);
-  if (v == null) return options;
+export function $ssel(value: unknown, options: string, has = true): string {
+  let v = readThrough(value);
+  if (v == null) {
+    if (!has || /<option(?:\s[^\s=>]+(?:="[^"]*")?)*?\sselected(?=[\s=>])/.test(options)) return options;
+    v = "";
+  }
   const attr = escAttr(String(v));
   const text = String(v).replace(/\s+/g, " ").trim();
   let found = false;

@@ -973,6 +973,8 @@ export class Codegen {
       const spread = el.attrs.some((a) => a.kind === "spread");
       // a <select>'s value: which of its options is selected (see $ssel)
       let selected: string | null = null;
+      // (a spread may have none)
+      let has = "";
       if (spread) {
         // markup written in the JSX (innerHTML, srcdoc): its own, as a spread's is left out (see $ss)
         const markup = el.attrs.filter((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && isMarkup(a.name));
@@ -980,8 +982,10 @@ export class Codegen {
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const p = `_p${decls.push(`_p${decls.length} = ${value(props)}`) - 1}`;
         dyn(`_$ss(${p}, ${JSON.stringify(el.name)})`);
-        if (el.name === "select") selected = `${p}?.value`;
+        if (el.name === "select") (selected = `${p}?.value`), (has = `, ${p} != null && "value" in ${p}`);
         if (!hasContent(el)) fill = `_$ssc(${JSON.stringify(el.name)}, ${p}${there})`;
+        // (its options come in the spread too: `<select {...props} />`)
+        if (fill !== null && selected !== null) fill = `_$ssel(${selected}, ${fill}${has})`;
         for (const a of markup) {
           const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
           const v = val(a.kind === "expr" ? classify(code) : { code, live: false, deref: false });
@@ -1075,7 +1079,7 @@ export class Codegen {
       if (selected !== null) {
         flush();
         const options = parts.splice(start);
-        parts.push(`_$ssel(${selected}, ${options.length > 0 ? options.join(" + ") : '""'})`);
+        parts.push(`_$ssel(${selected}, ${options.length > 0 ? options.join(" + ") : '""'}${has})`);
       }
       stat += `</${el.name}>`;
     };
