@@ -87,11 +87,12 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
   let was: boolean | undefined;
   effect(() => {
     const selected = s.value === now(value, true);
-    b.setAttribute("aria-selected", String(selected));
+    // (as it was: where `reach` left it, which may be the way in with none selected)
+    if (selected === was) return;
+    b.setAttribute("aria-selected", String((was = selected)));
     // one tab in the Tab order: the selected one; the arrows move between them
     b.tabIndex = selected ? 0 : -1;
-    if (!selected && was !== false) reach(s);
-    was = selected;
+    reach(s);
   });
   // disabled or enabled again (as a toolbar's controls, #99)
   new MutationObserver(() => reach(s)).observe(b, { attributes: true, attributeFilter: ["disabled"] });

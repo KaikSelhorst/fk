@@ -60,6 +60,33 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(await tab(true)).toBe($("b"));
   });
 
+  test("tabs: none selected, however many times the signal changes, one is in the Tab order: the first not disabled; then the selected one", async () => {
+    const view = signal("home");
+    const off = signal(false);
+    await page(() => (
+      <main>
+        <button id="before">before</button>
+        <div>{["home", "billing", "team"].map((n) => <button id={n} tab={view} value={n} disabled={n === "home" && off.value}>{n}</button>)}</div>
+        <button id="after">after</button>
+      </main>
+    ));
+    const stops = () => ["home", "billing", "team"].map((n) => $(n).tabIndex).join();
+    const to = async (v: string) => ((view.value = v), await tick(), stops());
+    expect([stops(), await to("help"), await to("about"), await to("help")]).toEqual(["0,-1,-1", "0,-1,-1", "0,-1,-1", "0,-1,-1"]);
+    $("before").focus();
+    expect(await tab()).toBe($("home"));
+    // two changes before the page is looked at
+    view.value = "more";
+    expect(await to("about")).toBe("0,-1,-1");
+    off.value = true;
+    await tick();
+    expect([stops(), await to("help")]).toEqual(["-1,0,-1", "-1,0,-1"]);
+    expect([await to("team"), await to("home"), await to("about")]).toEqual(["-1,-1,0", "-1,0,-1", "-1,0,-1"]);
+    off.value = false;
+    await tick();
+    expect([stops(), await to("billing"), await to("home")]).toEqual(["0,-1,-1", "-1,0,-1", "0,-1,-1"]);
+  });
+
   test("tabs: the selected one disabled, the first one not disabled is in the Tab order; the selected one again once enabled (#407)", async () => {
     const view = signal("b");
     const off = signal(false);

@@ -194,11 +194,12 @@ export function $option(o: Option, s: State, value: unknown) {
   keyed(value, (v) => {
     l.options.set((o.$v = v), o);
     // (run before `$v` is the next one)
-    onCleanup(() => {
-      if (l.options.get(o.$v) === o) l.options.delete(o.$v);
-      const owner = l.input ?? l.box;
-      if (owner?.getAttribute("aria-activedescendant") === idOf(o)) owner.removeAttribute("aria-activedescendant");
-    });
+    onCleanup(() => void (l.options.get(o.$v) === o && l.options.delete(o.$v)));
+  });
+  // gone: pointed at no more (given another value, the effect below says it, and may have by now)
+  onCleanup(() => {
+    const owner = l.input ?? l.box;
+    if (owner?.getAttribute("aria-activedescendant") === idOf(o)) owner.removeAttribute("aria-activedescendant");
   });
   // a combobox's: the pointer makes it active (a listbox's: a click chooses it, see $listbox)
   o.addEventListener("mousemove", () => l.input !== undefined && s.peek() !== o.$v && (s.value = o.$v));

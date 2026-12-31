@@ -202,6 +202,60 @@ describe.skipIf(!compiled)("a component's value follows its props (#640)", () =>
     expect(state()).toEqual(["b", null, []]);
   });
 
+  test("tabs with none selected, given other values: one is in the Tab order", async () => {
+    const [view, names] = [signal("a"), signal(["d", "e"])];
+    const One = (p: { v: string; n: number }) => <button id={`t${p.n}`} tab={view} value={p.v}>{p.v}</button>;
+    await page(() => <div>{[0, 1].map((n) => <One n={n} v={names.value[n]!} />)}</div>);
+    const stops = () => [$("t0").tabIndex, $("t1").tabIndex];
+    expect(stops()).toEqual([0, -1]);
+    names.value = ["f", "g"];
+    await settle();
+    expect(stops()).toEqual([0, -1]);
+    view.value = "b";
+    await settle();
+    expect(stops()).toEqual([0, -1]);
+    names.value = ["f", "b"];
+    await settle();
+    expect(stops()).toEqual([-1, 0]);
+    names.value = ["f", "g"];
+    await settle();
+    expect(stops()).toEqual([0, -1]);
+  });
+
+  test("an option that becomes the active one's in the change that sets the signal: pointed at, whichever is written first", async () => {
+    for (const first of ["the signal", "the options"]) {
+      const [active, people, size, there] = [signal(1), signal([1, 2]), signal(1), signal(true)];
+      const Opt = (p: { id: number; at: number; of: any; name: string }) => <li id={`${p.name}${p.at}`} option={p.of} value={p.id}>{p.id}</li>;
+      await page(() => (
+        <main>
+          <input id="i" combobox={active} />
+          <ul>{people.value.map((id, n) => <Opt name="o" at={n} id={id} of={active} />)}</ul>
+          <ul id="l" listbox={size}>{there.value && [0, 1].map((n) => <Opt name="s" at={n} id={people.value[n]!} of={size} />)}</ul>
+        </main>
+      ));
+      const state = () => [attr("i", "aria-activedescendant"), attr("l", "aria-activedescendant"), ...["o0", "o1", "s0", "s1"].filter((o) => $(o) && attr(o, "aria-selected") === "true")];
+      const both = async (v: number, ids: number[]) => {
+        const steps = [() => (active.value = size.value = v), () => (people.value = ids)];
+        batch(() => { for (const step of first === "the signal" ? steps : steps.reverse()) step(); });
+        await settle();
+        return state();
+      };
+      expect([first, ...state()]).toEqual([first, "o0", "s0", "o0", "s0"]);
+      expect([first, ...(await both(3, [3, 4]))]).toEqual([first, "o0", "s0", "o0", "s0"]);
+      expect([first, ...(await both(5, [6, 5]))]).toEqual([first, "o1", "s1", "o1", "s1"]);
+      // the two swapped, the same one active; and none
+      expect([first, ...(await both(5, [5, 6]))]).toEqual([first, "o0", "s0", "o0", "s0"]);
+      expect([first, ...(await both(9, [7, 8]))]).toEqual([first, null, null]);
+      expect([first, ...(await both(8, [7, 8]))]).toEqual([first, "o1", "s1", "o1", "s1"]);
+      // the active one gone
+      there.value = false;
+      await settle();
+      expect(state()).toEqual(["o1", null, "o1"]);
+      stop!();
+      host.remove();
+    }
+  });
+
   test("toggle, closes, dialog, contextmenu, tip: the value of now", async () => {
     const user = signal<User>({ id: 1 });
     const on = signal<number[]>([1]);
