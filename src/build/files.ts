@@ -112,7 +112,7 @@ const TELLS = new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.\\s?)(${PATH})
 const PUTS = new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.\\s?)(${PATH})\\s*\\??\\.\\s*${NAME}\\s*\\(\\s*(?=\\{)`, "g");
 const MERGES = new RegExp(`(?<=\\(\\s*)(${PATH})\\s*,\\s*(?=\\{)`, "g");
 /** `this[k] = v`, `Object.assign(this, …)`: not `this.key` */
-const THIS = /(?<![\w$\u0080-\uffff.])this(?![\w$\u0080-\uffff])(?!\s*\??\.\s*[#A-Za-z_$\u0080-\uffff])/;
+const THIS = /(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)this(?![\w$\u0080-\uffff])(?!\s*\??\.\s*[#A-Za-z_$\u0080-\uffff])/;
 /** A name used whole: not by a key of its (`config.server`), nor as one. */
 const WHOLE = new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.\\s?)(${NAME})(?![\\w$\\u0080-\\uffff])(?!\\s*\\??\\.\\s*[A-Za-z_$\\u0080-\\uffff])`, "g");
 /** The same of an object in another, by its keys: `config.side`. */
