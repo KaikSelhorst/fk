@@ -2334,6 +2334,69 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(["bold", "italic", "strike"].map((id) => $(id).tabIndex)).toEqual([-1, 0, -1]);
   });
 
+  test("options that are rows of a grid (`display: contents`), or in a list the app shows once one is active: the keys go to them, but not to one hidden by itself (#609)", async () => {
+    const [at, size, no, all] = [signal<string | null>(null), signal<string | null>(null), signal(true), signal(false)];
+    const Rows = ({ of, id, row }: { of: any; id: string; row?: boolean }) => (
+      <>
+        <div id={id + "a"} option={of} value="a" hidden={no.value}>a</div>
+        {["b", "c"].map((v) => <div id={id + v} option={of} value={v} style={{ display: all.value ? "none" : row ? "contents" : "block" }}><span>{v}</span></div>)}
+        <div id={id + "d"} option={of} value="d" style={{ visibility: "hidden" }}>d</div>
+      </>
+    );
+    const go = async (field: string, of: any) => {
+      of.value = null;
+      await tick();
+      $(field).focus();
+      const said = [];
+      for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"]) await key(k), said.push(of.value);
+      return said;
+    };
+    const lists: Record<string, () => unknown> = {
+      "a combobox's grid": () => <main><input id="f" combobox={at} /><div style={{ display: "grid" }}><Rows of={at} id="o" row /></div></main>,
+      "its list hidden until one is active": () => <main><input id="f" combobox={at} /><div hidden={at.value === null}><Rows of={at} id="o" /></div></main>,
+      "in something hidden until then": () => <main><input id="f" combobox={at} /><div hidden={at.value === null}><h2>Cities</h2><div><Rows of={at} id="o" /></div></div></main>,
+      "in a list of the app's": () => <main><input id="f" combobox={at} /><div role="listbox"><div hidden={at.value === null}><Rows of={at} id="o" /></div></div></main>,
+    };
+    for (const [name, code] of Object.entries(lists)) {
+      await page(code);
+      expect([name, ...(await go("f", at))]).toEqual([name, "b", "c", "b", "c"]);
+      // filtered to none: nothing to go to, nor to choose
+      at.value = null;
+      all.value = true;
+      expect([name, ...(await go("f", at))]).toEqual([name, null, null, null, null]);
+      all.value = false;
+      stop!(), host.remove();
+    }
+    await page(() => <div id="f" listbox={size} style={{ display: "grid" }}><Rows of={size} id="o" row /></div>);
+    expect(await go("f", size)).toEqual(["b", "c", "c", "b"]);
+  });
+
+  test("tabs with the first one hidden, none selected, or the selected one hidden: the Tab stop is one on the screen (#609)", async () => {
+    const [view, no, shut] = [signal("none"), signal(true), signal(false)];
+    await page(() => (
+      <main>
+        <button id="before">before</button>
+        <div hidden={shut.value}>
+          <button id="a" tab={view} value="a" hidden={no.value}>A</button>
+          <button id="b" tab={view} value="b">B</button>
+          <button id="c" tab={view} value="c" style={{ display: "none" }}>C</button>
+        </div>
+      </main>
+    ));
+    const stops = async () => (await tick(), ["a", "b", "c"].filter((id) => $(id).tabIndex === 0).join());
+    const to = (v: string) => ((view.value = v), stops());
+    expect([await stops(), await to("other"), await to("a"), await to("b"), await to("c"), await to("a")]).toEqual(["b", "b", "b", "b", "b", "b"]);
+    $("before").focus();
+    expect(await tab()).toBe($("b"));
+    // shown again: the selected one; hidden again, with all of them out of sight, and shown
+    no.value = false;
+    expect(await stops()).toBe("a");
+    shut.value = no.value = true;
+    expect([await stops(), await to("none")]).toEqual(["b", "b"]);
+    shut.value = false;
+    expect(await stops()).toBe("b");
+  });
+
   test("a toolbar in a panel that is not shown yet, or with less room: once it is drawn, the Tab stop is one that is (#609)", async () => {
     const view = signal("a");
     await page(() => (

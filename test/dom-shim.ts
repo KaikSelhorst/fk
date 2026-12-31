@@ -502,8 +502,9 @@ class MElement extends MNode {
   set hidden(v: boolean) {
     v ? this.setAttribute("hidden", "") : this.removeAttribute("hidden");
   }
-  /** drawn: in nothing `hidden` or `display: none` (written on it), nor in a closed popover or dialog. Outside the page too, where tests mount theirs */
-  checkVisibility(): boolean {
+  /** drawn: in nothing `hidden` or `display: none` (written on it), nor in a closed popover or dialog, with a box of its own (not `display: contents`). Outside the page too, where tests mount theirs */
+  checkVisibility(o?: { visibilityProperty?: boolean }): boolean {
+    if (this.style?.display === "contents" || (o?.visibilityProperty && getComputedStyle(this as any).visibility === "hidden")) return false;
     for (let e: any = this; e instanceof MElement; e = e.parentNode)
       if (e.hidden || e.style?.display === "none" || (e.hasAttribute("popover") && !e.popoverShowing) || (e.localName === "dialog" && !e.hasAttribute("open"))) return false;
     return true;
@@ -959,7 +960,14 @@ class MDocument extends MNode {
 }
 
 /** Only the direction of the text (`dir`, the nearest one's): what fk's components read. */
-(globalThis as any).getComputedStyle = (el: any) => ({ direction: el.closest("[dir]")?.getAttribute("dir") === "rtl" ? "rtl" : "ltr" });
+(globalThis as any).getComputedStyle = (el: any) => ({
+  direction: el.closest("[dir]")?.getAttribute("dir") === "rtl" ? "rtl" : "ltr",
+  display: el.style?.display || (el.hidden || (el.hasAttribute("popover") && !el.popoverShowing) ? "none" : "block"),
+  get visibility() {
+    for (let e = el; e instanceof MElement; e = (e as any).parentNode) if ((e as any).style?.visibility) return (e as any).style.visibility;
+    return "visible";
+  },
+});
 
 /**
  * MutationObserver: attributes (with their filter and old value) and children added or removed, on
