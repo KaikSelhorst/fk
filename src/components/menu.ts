@@ -42,17 +42,35 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   // an item disabled while it has the focus (a toggle being saved): the browser gives the focus to <body>
   // (Chrome before this is called, Firefox after), where no key gets to the menu. The menu takes it, and the
   // keys go on from that item (#706)
+  // The item gone with the focus (the list fetched again), or none yet as it opened: the menu takes it too, and
+  // once there are items, the one in its place (#648)
   let was: HTMLElement | undefined;
-  el.addEventListener("focusin", (e) => e.target !== el && (was = e.target as HTMLElement));
+  let place = 0;
+  el.addEventListener("focusin", (e) => {
+    const i = own().indexOf(e.target as HTMLElement);
+    if (i >= 0) (was = e.target as HTMLElement), (place = i);
+  });
+  const take = () => ((el.tabIndex = -1), el.focus({ preventScroll: true }));
+  const give = () => {
+    const mine = own();
+    const all = items();
+    all.length > 0 ? (all.find((i) => mine.indexOf(i) >= place) ?? all.at(-1)!).focus() : take();
+  };
   new MutationObserver(() => {
     prepare();
     const a = document.activeElement;
-    if (was?.matches(":disabled") && was.closest("[role=menu]") === el && (a === was || a === document.body) && el.matches(open)) (el.tabIndex = -1), el.focus({ preventScroll: true });
+    if ((a !== el && a !== was && a !== document.body) || !el.matches(open)) return;
+    if (!own().includes(was!)) give();
+    else if (a !== el && was!.matches(":disabled")) take();
   }).observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
   // opened: the focus on its first item, unless the pointer opened it as a submenu (the focus stays);
   // closed with the focus still in it (a submenu the pointer left, one hidden by code), back on the
   // button that opened it; a click outside leaves it where it went
-  el.$f = () => (el.$q ? (el.$q = false) : items()[0]?.focus());
+  el.$f = () => {
+    was = undefined;
+    place = 0;
+    el.$q ? (el.$q = false) : give();
+  };
   el.addEventListener("toggle", (e) => {
     const a = document.activeElement;
     // (shown again for its exit, #98: not opened, the focus left where it is)
@@ -96,9 +114,9 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     if (k.length === 1 && k !== " " && !e.ctrlKey && !e.metaKey && !e.altKey)
       for (let j = 1; j <= n && to < 0; j++)
         if (all[(i + j) % n]!.textContent!.trim().toLowerCase().startsWith(k.toLowerCase())) to = (i + j) % n;
-    if (to < 0 || n === 0) return;
+    if (to < 0) return;
     e.preventDefault();
-    all[to]!.focus();
+    all[to]?.focus();
   });
   el.addEventListener("pointerover", (e) => {
     const item = (e.target as Element).closest("[role^=menuitem]");
