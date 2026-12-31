@@ -159,7 +159,7 @@ export default () => {
         head={["Attribute", "On", "Takes", "Does"]}
         rows={[
           [<code>toggle</code>, <code>{"<button>"}</code>, "a signal", "pressed while the signal holds its value (is true, without one); a click sets it"],
-          [<code>value</code>, <code>{"<button>"}</code>, "any value, read once", "what it stands for in a group or a list"],
+          [<code>value</code>, <code>{"<button>"}</code>, "any value, read once", "what it stands for in a group or a list, compared with ===: its id, for an item that is loaded again"],
         ]}
       />
       <Cost bytes="904" />
