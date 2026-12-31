@@ -11,8 +11,8 @@ type Item = HTMLButtonElement & { popoverTargetElement: HTMLElement | null };
 /** `role="menubar"` (compiled): its items, one Tab stop, moved through with the arrow keys, opening their menus. */
 export function $menubar(bar: HTMLElement) {
   if (tied(bar, "menubar")) return;
-  // its own items: not a menu's in it, nor a disabled one
-  const own = () => [...bar.querySelectorAll<Item>("button,a[href],[role^=menuitem]")].filter((i) => !i.matches(":disabled") && i.parentElement!.closest("[role=menubar],[role=menu]") === bar);
+  // its own items: not a menu's, a popover's or a dialog's in it (#717), nor a disabled one
+  const own = () => [...bar.querySelectorAll<Item>("button,a[href],[role^=menuitem]")].filter((i) => !i.matches(":disabled") && i.parentElement!.closest("[role=menubar],[role=menu],[popover],dialog") === bar);
   let at: HTMLElement | undefined;
   const rove = (to?: HTMLElement) => {
     const all = own();
