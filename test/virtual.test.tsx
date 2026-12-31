@@ -253,6 +253,128 @@ describe("VirtualList", () => {
     expect((document as any).activeElement === document.body).toBe(true);
   });
 
+  for (const kind of ["an array", "a store"])
+    test(`the row with the focus keeps its item as the list changes above it: added, removed, sorted, out of view too, in ${kind} (#733)`, () => {
+      type U = { id: number };
+      const users: U[] = Array.from({ length: 200 }, (_, id) => ({ id }));
+      const list = signal<readonly U[]>(users);
+      const state = store({ users: users.map((u) => ({ ...u })) });
+      const change = (f: (l: U[]) => void) => {
+        if (kind === "a store") return f(state.users);
+        const l = [...list.value];
+        f(l);
+        list.value = l;
+      };
+      const seen: number[] = [];
+      const root = mountInPage(() => (
+        <VirtualList each={kind === "a store" ? state.users : list} rowHeight={10} height={100} overscan={2}>
+          {(item: any, index: any) => (
+            <p>
+              <button onClick={() => seen.push(item.value.id)}>{() => item.value.id}</button>
+              <input />
+              <i>{index}</i>
+            </p>
+          )}
+        </VirtualList>
+      ));
+      const now = () => parts(root).rows.map((r) => `${r.textContent} ${Number(/translateY\((\d+)px\)/.exec(r.getAttribute("style"))![1]) / 10}`);
+      /** the rows of a window from `first`: each item (`id` of an index), its index, its place */
+      const rows = (first: number, id: (i: number) => number, more: number[] = []) => [...more.filter((i) => i < first), ...Array.from({ length: 15 }, (_, i) => first + i), ...more.filter((i) => i >= first)].map((i) => `${id(i)}${i} ${i}`);
+      const field = parts(root).rows[3].querySelector("input");
+      field.focus();
+      field.value = "vip";
+      const mine = field.closest("p");
+      const kept = (id: number) => {
+        expect([(document as any).activeElement === field, field.value]).toEqual([true, "vip"]);
+        fire(mine.querySelector("button"), "click");
+        expect(seen.pop()).toBe(id);
+      };
+      change((l) => l.unshift({ id: 1000 }));
+      expect(now()).toEqual(rows(0, (i) => (i === 0 ? 1000 : i - 1)));
+      kept(3);
+      change((l) => l.splice(0, 2));
+      expect(now()).toEqual(rows(0, (i) => i + 1));
+      kept(3);
+      // below it: nothing moves
+      change((l) => l.splice(5, 0, { id: 2000 }));
+      expect(now()).toEqual(rows(0, (i) => (i < 5 ? i + 1 : i === 5 ? 2000 : i)));
+      kept(3);
+      change((l) => l.splice(5, 1));
+      // forty more above: it is past the window
+      change((l) => l.unshift(...Array.from({ length: 40 }, (_, i) => ({ id: 1000 + i }))));
+      const id = (i: number) => (i < 40 ? 1000 + i : i - 39);
+      expect(now()).toEqual(rows(0, id, [42]));
+      kept(3);
+      scrollTo(root, 1000);
+      expect(now()).toEqual(rows(98, id, [42]));
+      kept(3);
+      // sorted, it is far below
+      change((l) => l.reverse());
+      const last = 200 + 38;
+      expect(now()).toEqual(rows(98, (i) => id(last - i), [last - 42]));
+      kept(3);
+      field.blur();
+      scrollTo(root, 0);
+      expect(now()).toEqual(rows(0, (i) => id(last - i)));
+    });
+
+  test("a row with something open in it (a popover, a dialog) keeps its item, scrolled and as the list changes, until it is closed (#733)", () => {
+    for (const kind of ["popover", "dialog"]) {
+      const list = signal(range(200));
+      const root = mountInPage(() => (
+        <VirtualList each={list} rowHeight={10} height={100} overscan={2}>
+          {(item: any) => (
+            <p>
+              {item}
+              {kind === "popover" ? <div popover>About</div> : <dialog>Edit</dialog>}
+            </p>
+          )}
+        </VirtualList>
+      ));
+      const el = parts(root).rows[3].querySelector("p").children[0];
+      const of = () => el.closest("p")?.firstChild.textContent;
+      const items = () => parts(root).rows.map((r) => r.querySelector("p").firstChild.textContent);
+      kind === "popover" ? el.showPopover() : el.show();
+      (document as any).activeElement.blur();
+      scrollTo(root, 1000);
+      expect([kind, of(), items()]).toEqual([kind, "row 3", ["row 3", ...range(15, 98)]]);
+      list.value = ["new", ...list.value];
+      expect([kind, of(), items()]).toEqual([kind, "row 3", ["row 3", ...range(15, 97)]]);
+      scrollTo(root, 0);
+      expect([kind, of(), items()]).toEqual([kind, "row 3", ["new", ...range(14)]]);
+      // closed, its row is the pool's again
+      kind === "popover" ? el.hidePopover() : el.close();
+      scrollTo(root, 1000);
+      expect([kind, items()]).toEqual([kind, range(15, 97)]);
+      unmount!();
+      unmount = null;
+    }
+  });
+
+  test("the row with the focus, its item gone from the list or another object: it stays in its place; of equal items, the nearest is its (#733)", () => {
+    const list = signal<readonly unknown[]>(range(100));
+    const root = mountInPage(() => (
+      <VirtualList each={list} rowHeight={10} height={100} overscan={2}>
+        {(item: any) => <button>{() => String(item.value.name ?? item.value)}</button>}
+      </VirtualList>
+    ));
+    const mine = parts(root).rows[3].firstChild;
+    const at = () => [parts(root).rows.findIndex((r) => r.contains(mine)), mine.textContent, (document as any).activeElement === mine];
+    mine.focus();
+    list.value = range(100).filter((r) => r !== "row 3");
+    expect(at()).toEqual([3, "row 4", true]);
+    // fetched again
+    list.value = range(100).map((name) => ({ name }));
+    expect(at()).toEqual([3, "row 3", true]);
+    list.value = range(100).map((name) => ({ name: name + "!" }));
+    expect(at()).toEqual([3, "row 3!", true]);
+    // lines of a log, many the same
+    list.value = Array.from({ length: 100 }, (_, i) => (i % 2 ? "same" : `line ${i}`));
+    expect(at()).toEqual([3, "same", true]);
+    list.value = ["new", ...list.value];
+    expect(at()).toEqual([4, "same", true]);
+  });
+
   test("the window stays inside the list at its end", () => {
     const root = mount(() => (
       <VirtualList each={range(100)} rowHeight={10} height={100} overscan={2}>

@@ -109,8 +109,9 @@ const Lists = () => (
       </li>
       <li>
         What a row holds has to come from its item (<code>value={"{user.value.note}"}</code>): a text typed in a field, or an open{" "}
-        <code>&lt;details&gt;</code>, stays with the row, which is another item's after a scroll. The row with the focus is the exception: it
-        keeps its item, out of view too, until the focus leaves it.
+        <code>&lt;details&gt;</code>, stays with the row, which is another item's after a scroll. The row with the focus, or with a dialog or
+        a popover open in it, is the exception: it keeps its item, out of view and as the list changes, until the focus leaves it or that
+        closes. The item is found by its identity: in a list fetched again, whose objects are new, the row keeps its place.
       </li>
       <li>
         <code>class</code>, <code>style</code> and other props (<code>id</code>, <code>onScroll</code>…) go to the scrolling element.

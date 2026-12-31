@@ -476,6 +476,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   popover, and the dialog with it. (#734)
 - `tooltip`: a tip closes when a list in another order (a poll, a sort) takes its row from under
   the pointer. It stayed shown over the page. (#732)
+- `VirtualList`: the row with the focus keeps its item as the list changes: one added or removed
+  above it put the focus, what was typed and an open dialog on another item. A row with a dialog
+  or a popover open in it keeps its item too, as the list changes and as it scrolls. (#733)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
