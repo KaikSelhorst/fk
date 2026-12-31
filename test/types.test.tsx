@@ -154,6 +154,40 @@ test("attributes whose DOM property is a token list: sizes, sandbox, part (#268)
   expect(typesOnly).toBeDefined();
 });
 
+test("attributes that name another element by its id, microdata, and others with no string property in the DOM (#803)", () => {
+  const typesOnly = () => {
+    const id = signal<string | undefined>("profile");
+    <button form="profile" />;
+    <button form={id} popovertarget="more" commandfor="edit" command="show-modal" />;
+    <input form={id.value} list="cities" popovertarget="more" />;
+    <select form="profile" />;
+    <textarea form="profile" />;
+    <fieldset form="profile" />;
+    <output form="profile" />;
+    <object form="profile" />;
+    <link rel="stylesheet" href="/a.css" blocking="render" />;
+    <script src="/a.js" blocking="render" />;
+    <style blocking="render" />;
+    <article itemscope itemtype="https://schema.org/Recipe" itemid="urn:x" itemref="more">
+      <h2 itemprop="name">Bread</h2>
+    </article>;
+    <meta charset="utf-8" />;
+    // @ts-expect-error a <div> is in no form by its id
+    <div form="profile" />;
+    // @ts-expect-error nor a <label>, though the DOM has label.form
+    <label form="profile" />;
+    // @ts-expect-error nor an <option>
+    <option form="profile" />;
+    // @ts-expect-error a list of suggestions is an input's
+    <button list="cities" />;
+    // @ts-expect-error a link runs no command
+    <a commandfor="edit" />;
+    // @ts-expect-error the DOM's name: HTML writes popovertarget
+    <button popoverTargetElement={null} />;
+  };
+  expect(typesOnly).toBeDefined();
+});
+
 test("event props: the event and its element", () => {
   const typesOnly = () => {
     // the element as currentTarget, delegated or not; the event by its name

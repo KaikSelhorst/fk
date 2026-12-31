@@ -29,6 +29,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   spreads its props on a `<details>`: every section was open, and the signal never
   followed. On `<Dynamic component="details">` too; with a tag that is not written there
   (`component={tag}`) it does not, and `fk dev` says so. (#699)
+- Types: the attributes that name another element by its id (`<button form="profile">`,
+  `<input list="cities">`, `popovertarget`, `commandfor`), microdata (`itemscope`, `itemprop`…),
+  `blocking`, `is` and `<meta charset>` are typed: they were type errors, though the page was
+  right. (#803)
 - `href()`, `redirect()`, `navigate()`, `<Navigate>` and `api`: a `[...rest]` that
   starts with `/` no longer goes to another site (`//evil.com`, from a request's
   `/%2Fevil.com`): its leading slashes are dropped. An empty `[param]`, which made

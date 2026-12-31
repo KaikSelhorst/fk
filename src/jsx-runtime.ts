@@ -93,7 +93,13 @@ type HrefValue = Reactive<Exclude<RouteKey<"page">, `${string}[${string}`> | (st
  * lowercase: `tabindex`, `maxlength`, `readonly`).
  */
 /** HTML attributes whose DOM property is a DOMTokenList (classList and relList are `class` and `rel`, typed as strings). */
-type TokenLists = "sizes" | "sandbox" | "part";
+type TokenLists = "sizes" | "sandbox" | "part" | "blocking";
+/**
+ * HTML's attribute that names another element by its id, of the DOM property that is the element itself: `form` where
+ * it can be set (a `<label>`, a `<legend>` and an `<option>` have that property too, of the form they are in), `list`,
+ * `popovertarget`, `commandfor` (#803).
+ */
+type Naming<E, K> = K extends "form" ? (E extends { validity: unknown } ? K : never) : K extends "list" ? K : K extends "popoverTargetElement" ? "popovertarget" : K extends "commandForElement" ? "commandfor" : never;
 
 type Attributes<E> = {
   [K in keyof E as K extends string
@@ -105,10 +111,10 @@ type Attributes<E> = {
         ? Writable<E, K> extends true
           ? Lowercase<K>
           : never
-        : never
+        : Naming<E, K>
     : never]?: K extends "href" ? HrefValue : K extends "action" | "formAction" ? AttrValue | FormAction : AttrValue;
 } & {
-  /** the attributes whose DOM property is a list of tokens, not a string: `sizes`, `sandbox`, `part` */
+  /** the attributes whose DOM property is a list of tokens, not a string: `sizes`, `sandbox`, `part`, `blocking` */
   [K in keyof E & TokenLists]?: AttrValue;
 } & {
   /** the props fk sets as DOM properties, under their DOM names, with their types (`value`, `checked`, `innerHTML`) */
@@ -161,6 +167,14 @@ type Common<E> = EventProps<E> & {
   style?: Reactive<string | Record<string, Reactive<string | number | null | undefined>> | null | undefined>;
   for?: AttrValue;
   role?: AttrValue;
+  // microdata, no property of the DOM's: <div itemscope itemtype="https://schema.org/Recipe">
+  itemscope?: AttrValue;
+  itemtype?: AttrValue;
+  itemprop?: AttrValue;
+  itemid?: AttrValue;
+  itemref?: AttrValue;
+  /** a customized built-in element's name (none in Safari) */
+  is?: AttrValue;
   /** fk uses HTML's names: `class` (a build error names it) */
   className?: "use class";
   /** fk uses HTML's names: `class`, which takes an object (a build error names it) */
@@ -185,8 +199,10 @@ export namespace JSX {
   export type IntrinsicElements = {
     [K in keyof HTMLElementTagNameMap]: HTMLProps<HTMLElementTagNameMap[K]>;
   } & {
-    // Open Graph's key (RDFa), no property of the DOM's: <meta property="og:title" content="…" />
-    meta: { property?: AttrValue };
+    // Open Graph's key (RDFa) and the page's encoding, no property of the DOM's: <meta property="og:title" content="…" />
+    meta: { property?: AttrValue; charset?: AttrValue };
+    // a mask icon's, no property of the DOM's
+    link: { color?: AttrValue };
     /** `modal={signal}`: a modal while the signal holds its `value` (is truthy, with none); Esc, a click outside and `close()` turn it off (false, or null) */
     dialog: { modal?: Signal<any>; open?: AttrValue };
     /** `open={signal}`: open while the signal holds its `value` (a list: has it; truthy, with none); its summary sets it */
@@ -202,7 +218,12 @@ export namespace JSX {
       tab?: Signal<any>;
     };
     /** `combobox={signal}`: ↑ and ↓ move the signal through its options' values, Enter clicks the active one */
-    input: { combobox?: Signal<any> };
+    input: {
+      combobox?: Signal<any>;
+      // of `type="color"`, not in TypeScript's DOM yet
+      alpha?: AttrValue;
+      colorspace?: AttrValue;
+    };
   } & {
     [K in Exclude<keyof SVGElementTagNameMap, keyof HTMLElementTagNameMap>]: OpenProps<SVGElementTagNameMap[K]>;
   } & { [tag: `${string}-${string}`]: OpenProps<HTMLElement> };
