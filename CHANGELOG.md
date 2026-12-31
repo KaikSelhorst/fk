@@ -206,6 +206,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk build`: `if (typeof window === "undefined") a(); else b();` at a module's
   top, without braces, stopped the build, and inside another `if` ran `b()` when
   that one was false (#547)
+- Docs: what the components compare a `value` by: the item itself will do while it is the same
+  object, and its id where a load makes new ones. (#712)
 - A name with a letter outside ASCII (`ação`, `Título`) is read as any other. `fk
   build` stopped with "No matching export", or left out what `import configuração
   from` names; a component given `({ ação })`, or called `Índice`, read its props

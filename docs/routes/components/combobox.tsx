@@ -240,7 +240,7 @@ export default () => {
         rows={[
           [<code>combobox</code>, <code>{"<input>"}</code>, "a signal", "its ↑ ↓ move the signal through the options, Enter clicks the active one"],
           [<code>option</code>, "any element", "a signal", "an option, active while the signal holds its value"],
-          [<code>value</code>, "an option", "any value, read once", "what it stands for: the item, its id"],
+          [<code>value</code>, "an option", "any value, read once", "what it stands for, compared with ===: its id, or the item itself while it is the same object (a load makes new ones)"],
         ]}
       />
       <Cost bytes="1,086" />
