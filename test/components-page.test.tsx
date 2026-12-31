@@ -1,6 +1,6 @@
 // The components in the page, as a user goes through them: taps, keys, the focus, popovers and dialogs
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
-import { document, fire, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
+import { document, fire, history, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Dynamic, For, signal } from "fk";
 import { VirtualList } from "fk/virtual";
@@ -1404,6 +1404,73 @@ describe.skipIf(!compiled)("components in the page", () => {
     await key("ArrowLeft");
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+
+  test("tabs: an address that names what is in a panel (#api-keys) selects its tab, in tabs in tabs too: a link, the page opened at it, once as the panels are made again (#707)", async () => {
+    const [tab, inner, again] = [signal("general"), signal("x"), signal(0)];
+    const app = () => (
+      <main>
+        <div>
+          {[again.value].map(() => (
+            <section>
+              <button tab={tab} value="general">General</button>
+              <button tab={tab} value="security">Security</button>
+              <div tabpanel={tab} value="general"><h2 id="name">Name</h2></div>
+              <div tabpanel={tab} value="security">
+                <h2 id="ação">API keys</h2>
+                <button tab={inner} value="x">X</button>
+                <button tab={inner} value="y">Y</button>
+                <p tabpanel={inner} value="x">x</p>
+                <p tabpanel={inner} value="y"><b id="deep">Deep</b></p>
+              </div>
+            </section>
+          ))}
+        </div>
+      </main>
+    );
+    const now = () => [tab.value, inner.value, (window.scrolledTo as any)?.id ?? ""];
+    // (the browser: a link's address, then its popstate)
+    const link = async (hash: string) => {
+      history.pushState(null, "", hash);
+      fire(window, "popstate");
+      await tick();
+    };
+    const from = window.location.href;
+    try {
+      // opened at it
+      history.pushState(null, "", "/settings#a%C3%A7%C3%A3o");
+      window.scrolledTo = null;
+      await page(app);
+      expect(now()).toEqual(["security", "x", "ação"]);
+      // another tab chosen, the list made again: the reader stays there
+      tab.value = "general";
+      again.value++;
+      await settle();
+      expect(now()).toEqual(["general", "x", "ação"]);
+      // the same link again, one into the tabs in it
+      window.scrolledTo = null;
+      await link("#a%C3%A7%C3%A3o");
+      expect(now()).toEqual(["security", "x", "ação"]);
+      tab.value = "general";
+      window.scrolledTo = null;
+      await link("#deep");
+      expect([tab.value, inner.value, window.scrolledTo]).toEqual(["security", "y", $("deep")]);
+      // what is shown already, what is not there, or no name an id can have: nothing to do
+      window.scrolledTo = null;
+      for (const hash of ["#deep", "#nowhere", "#100%", "?a=1"]) await link(hash);
+      expect(now()).toEqual(["security", "y", ""]);
+      // away, and back to the address by a link
+      history.pushState(null, "", "/settings#deep");
+      tab.value = "general";
+      history.pushState(null, "", "/other");
+      stop!();
+      host.remove();
+      history.pushState(null, "", "/settings#deep");
+      await page(app);
+      expect([tab.value, inner.value, window.scrolledTo]).toEqual(["security", "y", $("deep")]);
+    } finally {
+      history.pushState(null, "", from);
+    }
   });
 
   test("tabs: a form stopped by a field in a panel not shown: the panel is selected, the focus on the field; a checkValidity() changes no tab (#650)", async () => {

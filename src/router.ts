@@ -31,6 +31,7 @@ import { FkElement, Fragment, resolve, useLinks, type AnyComponent } from "./dom
 import { turned } from "./flow";
 import { shared } from "./resource";
 import { effect, memo, onCleanup, runWithContext, runWithOwner, signal, tell, untrack, readContext, type ContextKey, type Owner, type ReadonlySignal, type Signal } from "./reactive";
+import { decodedHash } from "./elements";
 
 declare const process: { env: { NODE_ENV?: string; FK_BROWSER?: string } };
 
@@ -650,16 +651,6 @@ export function parse(path: string): Segment[] {
     if (rest) break;
   }
   return out;
-}
-
-/** A URL's hash as an element's id: decoded ("#a%20b" is "a b"); malformed ("#100%"), as written. */
-function decodedHash(hash: string): string {
-  const id = hash.slice(1);
-  try {
-    return decodeURIComponent(id);
-  } catch {
-    return id;
-  }
 }
 
 /** The pathname's segments, decoded ("a%20b" is "a b"). */

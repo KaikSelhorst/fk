@@ -1,6 +1,7 @@
 // tab and tabpanel (compiled, see GUIDELINES.md, "Components"): a button per tab and a panel per tab,
 // each naming the signal and its `value`. The signal says which tab is selected; fk gives the roles,
 // aria-selected, aria-controls, the panels' `hidden`, one tab in the Tab order and the arrow keys.
+import { decodedHash } from "../elements";
 import { effect, onCleanup } from "../reactive";
 import { across, click, idOf, listsOf, plain, tied, type State } from "./shared";
 
@@ -96,6 +97,9 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
 /** The field to correct that a panel is shown for (see $tabpanel), until the page is drawn. */
 let wrong: EventTarget | null = null;
 
+/** The address whose `#id` was found in a panel as it was made: once, or a list made again would take the reader back there. */
+let went: string | undefined;
+
 /** `tabpanel={signal}` (compiled): the panel of the tab of the same `value`, hidden while another is selected. */
 export function $tabpanel(p: HTMLElement, s: State, value: unknown) {
   if (tied(p, "tabpanel")) return;
@@ -104,6 +108,25 @@ export function $tabpanel(p: HTMLElement, s: State, value: unknown) {
   if (!p.hasAttribute("tabindex")) p.tabIndex = 0;
   pair(s, value, p, 1);
   effect(() => (p.hidden = s.value !== value));
+  const show = () => (s.value = value);
+  // the address names what is in it (`#api-keys`): selected, as the browser opens a <details>, for a link clicked (its
+  // popstate comes before the browser scrolls there), and as the panel is made, for a page opened at it (#707)
+  const w = window;
+  const look = (e?: Event) => {
+    const { href, hash } = w.location;
+    const el = document.getElementById(decodedHash(hash));
+    if ((!e && went === href) || !p.contains(el)) return;
+    // (after the panels around, made with it)
+    queueMicrotask(() => (went = href));
+    if (p.hidden) show(), el!.scrollIntoView();
+  };
+  queueMicrotask(look);
+  w.addEventListener("popstate", look);
+  onCleanup(() => {
+    w.removeEventListener("popstate", look);
+    // another address: looked for again when the reader comes back
+    if (went !== w.location.href) went = "";
+  });
   // a field in it stops the form it is in: the browser gives the first one the focus and its message, and gives up
   // on one that is hidden. The panel is shown for it to try, and selected if the focus came; if not (a field before
   // it, a checkValidity()), hidden again before the page is drawn (#650). Not only in its own signal's panel: in
@@ -112,12 +135,11 @@ export function $tabpanel(p: HTMLElement, s: State, value: unknown) {
     "invalid",
     (e) => {
       if (!p.hidden || (wrong ??= e.target) !== e.target) return;
-      const here = () => (s.value = value);
       p.hidden = false;
-      p.addEventListener("focusin", here, { once: true });
+      p.addEventListener("focusin", show, { once: true });
       requestAnimationFrame(() => {
         wrong = null;
-        p.removeEventListener("focusin", here);
+        p.removeEventListener("focusin", show);
         p.hidden = s.peek() !== value;
       });
     },

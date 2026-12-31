@@ -152,7 +152,8 @@ export default () => {
           <b>
             <code>tabpanel</code>
           </b>{" "}
-          on any element: shown while its tab is selected, <code>hidden</code> otherwise.
+          on any element: shown while its tab is selected, <code>hidden</code> otherwise. A link to what is in it (
+          <code>href="#api-keys"</code>), or the page opened at that address, selects its tab.
         </li>
         <li>
           <b>
