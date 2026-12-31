@@ -1746,7 +1746,7 @@ describe.skipIf(!compiled)("components in the page", () => {
     await tap($("m"));
     await tick();
     // the pointer on its way: over Share, clicked, then Email clicked, within the wait
-    fire($("share"), "pointerover", { pointerType: "mouse" });
+    fire($("share"), "pointermove", { pointerType: "mouse" });
     await tap($("share"));
     await settle();
     await tap($("email"));
@@ -1979,22 +1979,88 @@ describe.skipIf(!compiled)("components in the page", () => {
     await tap($("m"));
     await tick();
     const rest = () => new Promise((r) => setTimeout(r, 200));
-    fire($("share"), "pointerover", { pointerType: "mouse" });
+    fire($("share"), "pointermove", { pointerType: "mouse" });
     await rest();
     await settle();
     expect([share.value, shown("sub"), active()]).toEqual([true, true, "copy"]);
     // crossing an item on the way, back on its own within the wait: it stays
-    fire($("delete"), "pointerover", { pointerType: "mouse" });
-    fire($("share"), "pointerover", { pointerType: "mouse" });
+    fire($("delete"), "pointermove", { pointerType: "mouse" });
+    fire($("share"), "pointermove", { pointerType: "mouse" });
     await rest();
     expect(shown("sub")).toBe(true);
-    fire($("copy"), "pointerover", { pointerType: "mouse" });
+    fire($("copy"), "pointermove", { pointerType: "mouse" });
     await rest();
     await settle();
     expect([share.value, shown("sub")]).toEqual([false, false]);
-    fire($("share"), "pointerover", { pointerType: "touch" });
+    fire($("share"), "pointermove", { pointerType: "touch" });
     await rest();
     expect(shown("sub")).toBe(false);
+  });
+
+  test("submenu: one that covers its item stays closed after ← or Esc, with the pointer still on it; it opens again as the pointer comes back (#684)", async () => {
+    const { share } = await withSub();
+    const rest = () => new Promise((r) => setTimeout(r, 200));
+    const move = (id: string) => fire($(id), "pointermove", { pointerType: "mouse" });
+    await tap($("m"));
+    await tick();
+    for (const [k, inSub] of [["ArrowLeft", false], ["Escape", true]] as const) {
+      move("share");
+      await rest();
+      // (what the browser sends as the submenu covers the item; then the pointer moved on it, or not)
+      fire($("email"), "pointerover", { pointerType: "mouse" });
+      if (inSub) move("email");
+      await key("ArrowDown");
+      await key("ArrowRight");
+      await settle();
+      expect([k, share.value, active()]).toEqual([k, true, "email"]);
+      await key(k);
+      // (and as the item is under the pointer again, that did not move)
+      fire($("share"), "pointerover", { pointerType: "mouse" });
+      await rest();
+      await settle();
+      expect([k, share.value, shown("sub"), active()]).toEqual([k, false, false, "share"]);
+      // left, and back on it: open again
+      fire($("menu"), "pointerleave", { pointerType: "mouse", bubbles: false });
+      move("share");
+      await rest();
+      await settle();
+      expect([k, share.value]).toEqual([k, true]);
+      move("copy");
+      await rest();
+      await settle();
+      $("copy").focus();
+    }
+    // the menu closed with the pointer on the item, and opened again: the item's as the pointer moves
+    move("share");
+    await rest();
+    share.value = false;
+    await key("Escape");
+    await settle();
+    await tap($("m"));
+    await settle();
+    move("share");
+    await rest();
+    await settle();
+    expect(share.value).toBe(true);
+  });
+
+  test("submenu: open, the pointer in it after it crossed another item: it stays open; at rest on that item, it closes (#685)", async () => {
+    const { share } = await withSub();
+    const rest = () => new Promise((r) => setTimeout(r, 200));
+    const move = (id: string) => fire($(id), "pointermove", { pointerType: "mouse" });
+    await tap($("m"));
+    await tick();
+    move("share");
+    await rest();
+    move("delete");
+    move("email");
+    await rest();
+    await settle();
+    expect([share.value, shown("sub")]).toEqual([true, true]);
+    move("delete");
+    await rest();
+    await settle();
+    expect([share.value, shown("sub")]).toEqual([false, false]);
   });
 
   test("submenu: a popover opened from a menu's item is no submenu (choosing that item closes the menu)", async () => {
@@ -2289,13 +2355,13 @@ describe.skipIf(!compiled)("components in the page", () => {
     await tap($("m"));
     await tick();
     const rest = () => new Promise((r) => setTimeout(r, 200));
-    fire($("share"), "pointerover", { pointerType: "mouse" });
+    fire($("share"), "pointermove", { pointerType: "mouse" });
     await rest();
-    fire($("copy"), "pointerover", { pointerType: "mouse" });
+    fire($("copy"), "pointermove", { pointerType: "mouse" });
     await rest();
     await settle();
     expect([share.value, $("sub").hasAttribute("data-closing")]).toEqual([false, true]);
-    fire($("share"), "pointerover", { pointerType: "mouse" });
+    fire($("share"), "pointermove", { pointerType: "mouse" });
     await rest();
     await settle();
     expect([share.value, active()]).toEqual([true, "copy"]);

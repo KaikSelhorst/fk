@@ -44,6 +44,8 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   // the pointer resting on an item (a mouse's, a pen's): its submenu opens, another's closes; a moment
   // later, so the pointer can cross the items on its way into the submenu (none once it closed)
   let rest: ReturnType<typeof setTimeout> | undefined;
+  /** the item under the pointer as it last moved */
+  let over: Element | null | undefined;
   const items = (el.$i = () => own().filter((i) => !i.matches(":disabled") && i.getAttribute("aria-disabled") !== "true"));
   prepare();
   // an item disabled while it has the focus (a toggle being saved): the browser gives the focus to <body>
@@ -65,7 +67,7 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     // (shown again for its exit, #98: not opened, the focus left where it is)
     if ((e as ToggleEvent).newState === "open") el.hasAttribute("data-closing") || el.$f!();
     // (a submenu the pointer was about to open stays closed: an item chosen meanwhile)
-    else if ((clearTimeout(rest), (el.$q = false), a && el.contains(a))) backOf(el)?.focus();
+    else if ((clearTimeout(rest), (over = undefined), (el.$q = false), a && el.contains(a))) backOf(el)?.focus();
   });
   el.addEventListener("keydown", (e) => {
     const k = e.key;
@@ -103,9 +105,18 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     e.preventDefault();
     all[to]!.focus();
   });
-  el.addEventListener("pointerover", (e) => {
-    const item = (e.target as Element).closest("[role^=menuitem]");
-    if (e.pointerType === "touch" || item?.closest("[role=menu]") !== el) return;
+  el.addEventListener("pointerleave", () => (over = undefined));
+  // (its moves: a pointerover comes to a pointer that is still too, as a submenu closes over its item. ← and
+  // Esc in it closed it, and it opened again, #684)
+  el.addEventListener("pointermove", (e) => {
+    const t = e.target as Element;
+    if (e.pointerType === "touch") return;
+    // (in a submenu: it got there, whatever items it crossed, #685)
+    if (t.closest("[role=menu]") !== el) return (over = undefined), clearTimeout(rest);
+    const item = t.closest("[role^=menuitem]");
+    if (item === over) return;
+    over = item;
+    if (!item) return;
     clearTimeout(rest);
     rest = setTimeout(() => {
       const m = subOf(item);
@@ -114,7 +125,7 @@ export function $menu(el: Menu, s: State, value?: unknown) {
       // (one whose exit plays opened again, without a click: none of the item's own)
       if (el.matches(open))
         m
-          ? m.matches(open) || item!.matches(":disabled") || ((m.$q = true), m.hasAttribute("data-closing") ? m.$p!() : m.showPopover({ source: item as HTMLElement }), (m.$r = item as HTMLElement))
+          ? m.matches(open) || item.matches(":disabled") || ((m.$q = true), m.hasAttribute("data-closing") ? m.$p!() : m.showPopover({ source: item as HTMLElement }), (m.$r = item as HTMLElement))
           : el.querySelector<HTMLElement>(`[role=menu]${open}`)?.hidePopover();
     }, 150);
   });
