@@ -1907,6 +1907,17 @@ export function $ref(el: Element, fn: unknown) {
 
 /** An element's `enter` or `leave`: it animates the element; fk waits for what `leave` returns (a promise, a tween) and for the element's animations. */
 type Animate = (el: Element, leaving: boolean) => unknown;
+/**
+ * An app's `enter` or `leave` called: what it returns. One that throws is one that animates nothing, its error reported
+ * (the console, the window's error event): what it was to animate still opens, closes and goes (#786).
+ */
+export function $plays(fn: Animate, el: Element, leaving: boolean): unknown {
+  try {
+    return fn(el, leaving);
+  } catch (e) {
+    globalThis.reportError?.(e);
+  }
+}
 /** An element written with `leave`: what animates it (true: its CSS), and, leaving, what it waits for. */
 type Leaving = Node & { $l?: Animate | true; $w?: unknown[] };
 
@@ -1938,7 +1949,7 @@ function leaveRange(parent: Node, from: Node, last: Node, next: unknown): boolea
     // (one that is leaving already goes on: its branch changed again, #636)
     else if (n.$w === undefined) {
       // what to wait for: what its function returns (an Animation's end, a promise, a tween)
-      const r = a === true ? a : a(n as Element, true);
+      const r = a === true ? a : $plays(a, n as Element, true);
       n.$w = [(r as Animation | null)?.finished ?? r];
       if (going.push(n) === 1) queueMicrotask(gone);
     }
@@ -2009,7 +2020,7 @@ export function $enter(el: Element, fn: unknown) {
 function entered() {
   const list = entering;
   entering = [];
-  for (const el of new Set(list)) el.$o || el.$e!(el, false);
+  for (const el of new Set(list)) el.$o || $plays(el.$e!, el, false);
 }
 
 // ---------------------------------------------------------------------------

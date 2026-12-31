@@ -298,6 +298,43 @@ describe.skipIf(!compiled)("components", () => {
     root.remove();
   });
 
+  test("a leave that throws, or an enter: a dialog, a popover and a menu close all the same, with no animation, and open again (#786)", async () => {
+    const real = globalThis.reportError;
+    const errors: string[] = [];
+    globalThis.reportError = (e: unknown) => void errors.push((e as Error).message);
+    const [d, p, m] = [signal(false), signal(false), signal(false)];
+    const fails = () => {
+      throw new Error("no .card");
+    };
+    const root = await mount(() => (
+      <div>
+        <dialog id="d" aria-label="Hi" modal={d} enter={fails} leave={fails}><button>x</button></dialog>
+        <div id="p" popover={p} enter={fails} leave={fails}>p</div>
+        <div id="m" menu={m} enter={fails} leave={fails}><button>x</button></div>
+      </div>
+    ));
+    document.body.appendChild(root as any);
+    try {
+      for (const [id, open] of [["d", d], ["p", p], ["m", m]] as const) {
+        const el = byId(root, id);
+        const now = () => [id, id === "d" ? el.open : el.matches(":popover-open"), el.hasAttribute("data-closing"), errors.splice(0)];
+        for (let i = 0; i < 2; i++) {
+          open.value = true;
+          await tick();
+          expect(now()).toEqual([id, true, false, ["no .card"]]);
+          open.value = false;
+          await tick();
+          expect(now()).toEqual([id, false, false, ["no .card"]]);
+          // (a dialog's `close` event comes after)
+          await tick();
+        }
+      }
+    } finally {
+      globalThis.reportError = real;
+      document.body.removeChild(root as any);
+    }
+  });
+
   test("modal with enter and leave: enter plays as it opens, each time; leave as it closes, what it returns waited for before close() (#97)", async () => {
     const open = signal(false);
     const calls: string[] = [];

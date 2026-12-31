@@ -517,6 +517,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   element of the same `id` too and the next one loads something first. It stopped at the old one's place. (#766)
 - Router: a link to a `#section` of another page clicked twice, as in a double click, goes to it as with
   one click. While that page was loading, the second click left it at its top. (#773)
+- An `enter` or a `leave` that throws (what it looks for is not in the element yet) is one with no
+  animation: the element comes, closes and goes, and the error is in the console. A dialog stayed open,
+  its Close and the page with no answer. (#786)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
