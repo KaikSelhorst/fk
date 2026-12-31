@@ -155,6 +155,66 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(active()).toBe("gamma");
   });
 
+  for (const how of ["as Firefox does, after", "as Chrome does, at once"])
+    test(`menu: an item disabled while it has the focus gives it to the menu: the keys go on from there, Esc closes it (the browser takes the focus from it ${how}, #706)`, async () => {
+      const [open, wrap, saving, gone] = [signal(false), signal(false), signal(false), signal(false)];
+      await page(() => (
+        <main>
+          <button id="view" opens={open}>View</button>
+          <div id="menu" menu={open}>
+            <button id="new">New</button>
+            {!gone.value && <button id="wrap" toggle={wrap} disabled={saving.value} onClick={() => ((saving.value = true), how.includes("Chrome") && $("wrap").blur())}>Wrap lines</button>}
+            <button id="full">Full screen</button>
+            <button id="close">Close</button>
+          </div>
+        </main>
+      ));
+      const save = async () => {
+        await tap($("view"));
+        await settle();
+        await key("ArrowDown");
+        expect(active()).toBe("wrap");
+        await tap($("wrap"));
+        await settle();
+        expect([wrap.value, open.value, active()]).toEqual([true, true, "menu"]);
+        wrap.value = false;
+      };
+      for (const [k, to] of [["ArrowDown", "full"], ["ArrowUp", "new"], ["c", "close"]] as const) {
+        await save();
+        await key(k);
+        expect([k, active()]).toEqual([k, to]);
+        await key("Escape");
+        await settle();
+        saving.value = false;
+        await settle();
+      }
+      // saved: enabled again, from the same item
+      await save();
+      saving.value = false;
+      await settle();
+      await key("ArrowDown");
+      expect(active()).toBe("full");
+      await key("Escape");
+      await settle();
+      // Esc from the menu itself
+      await save();
+      await key("Escape");
+      await settle();
+      expect([open.value, active()]).toEqual([false, "view"]);
+      saving.value = false;
+      // that item gone since: from the first, and from the last
+      for (const [k, to] of [["ArrowDown", "new"], ["ArrowUp", "close"]] as const) {
+        await save();
+        gone.value = true;
+        await settle();
+        await key(k);
+        expect([k, active()]).toEqual([k, to]);
+        await key("Escape");
+        saving.value = gone.value = false;
+        await settle();
+      }
+    });
+
   test("menu: a letter with Ctrl, Meta or Alt is the page's shortcut, not the menu's typeahead (#235)", async () => {
     const open = signal(false);
     await page(() => (
@@ -827,6 +887,144 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([tip.value, shown("tip")]).toEqual([false, false]);
   });
 
+  describe("tooltip: the button a tip is at", () => {
+    const tip = signal(false);
+    const over = (id: string) => fire($(id), "pointerenter", { bubbles: false, pointerType: "mouse" });
+    const out = (id: string) => fire($(id), "pointerleave", { bubbles: false, pointerType: "mouse" });
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    /** the button that the tip is at (what it was shown with last), or none */
+    let at: string | undefined;
+    const seen = () => (shown("tip") ? at : "none");
+    const open = async () => {
+      tip.value = false;
+      at = undefined;
+      await page(() => (
+        <main>
+          <button id="before">before</button>
+          <button id="a" shows={tip}>Export</button>
+          <button id="b" shows={tip}>Import</button>
+          <button id="after">after</button>
+          <span id="tip" tooltip={tip} data-delay="0">On the Pro plan</span>
+        </main>
+      ));
+      const show = $("tip").showPopover;
+      $("tip").showPopover = function (o: { source?: { id: string } }) {
+        at = o?.source?.id;
+        show.call(this, o);
+      };
+    };
+
+    test("it goes to the one that has the pointer, or the focus, now; its signal stays on (#693)", async () => {
+      await open();
+      let offs = 0;
+      const { effect } = await import("fk");
+      const stop = effect(() => void (tip.value || offs++));
+      over("a");
+      await wait(5);
+      expect([seen(), offs]).toEqual(["a", 1]);
+      for (const [from, to] of [["a", "b"], ["b", "a"]] as const) {
+        out(from);
+        over(to);
+        await wait(5);
+        expect([seen(), offs]).toEqual([to, 1]);
+      }
+      out("a");
+      await wait(120);
+      expect([seen(), tip.value, offs]).toEqual(["none", false, 2]);
+      $("before").focus();
+      for (const id of ["a", "b"]) {
+        await key("Tab");
+        await wait(5);
+        expect([active(), seen(), offs]).toEqual([id, id, 2]);
+      }
+      await key("Tab");
+      await wait(5);
+      expect([active(), seen()]).toEqual(["after", "none"]);
+      (stop as unknown as () => void)?.();
+    });
+
+    test("the keyboard's focus keeps it as the pointer leaves the button, the tip or another button; Esc and a press hide it for good (#702)", async () => {
+      await open();
+      const focus = async () => {
+        $("before").focus();
+        await key("Tab");
+        await wait(5);
+        expect([active(), seen()]).toEqual(["a", "a"]);
+      };
+      await focus();
+      for (const id of ["a", "tip"]) {
+        over(id);
+        await wait(5);
+        out(id);
+        await wait(120);
+        expect([id, seen()]).toEqual([id, "a"]);
+      }
+      // at another button while the pointer is there, then back
+      over("b");
+      await wait(5);
+      expect(seen()).toBe("b");
+      out("b");
+      await wait(120);
+      expect(seen()).toBe("a");
+      // the focus gone, the pointer at another: it stays there, until the pointer leaves
+      over("b");
+      await wait(5);
+      $("a").blur();
+      await wait(5);
+      expect(seen()).toBe("b");
+      out("b");
+      await wait(120);
+      expect(seen()).toBe("none");
+      for (const hide of [() => key("Escape"), () => tap($("a")), () => (tip.value = false)]) {
+        await focus();
+        over("a");
+        await wait(5);
+        await hide();
+        await wait(5);
+        expect(seen()).toBe("none");
+        out("a");
+        await wait(120);
+        expect([seen(), tip.value]).toEqual(["none", false]);
+      }
+    });
+
+    test("one that no button shows, which the app opens, is seen at the button last hovered, focused or pressed, by a tap too (#693)", async () => {
+      const [hint, copied] = [signal(false), signal(false)];
+      const gone = signal(false);
+      let at: string | undefined;
+      await page(() => (
+        <main>
+          {() => !gone.value && <button id="a" shows={hint} onClick={() => (copied.value = true)}>Copy</button>}
+          <button id="b" shows={hint} onClick={() => (copied.value = true)}>Copy too</button>
+          <span id="hint" tooltip={hint} data-delay="0">Copy</span>
+          <span id="copied" tooltip={copied}>Copied!</span>
+        </main>
+      ));
+      const show = $("copied").showPopover;
+      $("copied").showPopover = function (o: { source?: { id: string } }) {
+        at = o?.source?.id;
+        show.call(this, o);
+      };
+      /** the button it is at, opened after `act` */
+      const after = async (act: () => unknown) => {
+        copied.value = false;
+        at = "none";
+        await act();
+        // (the button's own tip is shown, if it is)
+        await wait(5);
+        copied.value = true;
+        await wait(5);
+        return shown("copied") ? at : "none";
+      };
+      expect(await after(() => {})).toBeUndefined();
+      expect(await after(() => tap($("a")))).toBe("a");
+      expect(await after(() => tap($("b")))).toBe("b");
+      expect(await after(() => over("a"))).toBe("a");
+      expect(await after(async () => (await key("Tab"), $("b").focus()))).toBe("b");
+      expect(await after(() => (over("a"), (gone.value = true)))).toBeUndefined();
+    });
+  });
+
   test("tooltip: a text field focused by a tap, on it or by what a tap runs, shows no tip; from the keyboard it does, and Esc hides it (#651)", async () => {
     const tip = signal(false);
     await page(() => (
@@ -907,6 +1105,77 @@ describe.skipIf(!compiled)("components in the page", () => {
       await tick();
       expect([shown("tip"), by()]).toEqual([true, said]);
     }
+  });
+
+  test("dialog: one open inside another, or in a popover, closes with it, whatever its closedby, its exit playing too; the page answers, the focus on the button that opened the first (#703)", async () => {
+    const [edit, sure, more] = [signal(false), signal(false), signal(false)];
+    const [pop, asking] = [signal(false), signal(false)];
+    const by = signal<"any" | "none">("any");
+    await page(() => (
+      <main>
+        <button id="edit" opens={edit}>Edit</button>
+        <dialog id="outer" modal={edit}>
+          <button id="del" opens={sure}>Delete…</button>
+          <dialog id="inner" modal={sure} closedby={by.value}>
+            <button id="yes" closes={edit}>Delete</button>
+            <button id="no" closes={sure}>No</button>
+            <button id="more" opens={more}>More</button>
+            <dialog id="deep" modal={more}>
+              <button id="all" closes={edit}>All</button>
+            </dialog>
+          </dialog>
+        </dialog>
+        <button id="bpop" opens={pop}>Pop</button>
+        <div id="pop" popover={pop}>
+          <button id="ask" opens={asking}>Ask</button>
+          <dialog id="asked" modal={asking}>
+            <button id="away" closes={pop}>Yes</button>
+          </dialog>
+        </div>
+      </main>
+    ));
+    const now = () => [edit.value, sure.value, more.value, ...["outer", "inner", "deep"].map((id) => ($(id) as any).open), active()];
+    const none = [false, false, false, false, false, false, "edit"];
+    for (const closedby of ["any", "none"] as const) {
+      by.value = closedby;
+      for (const close of [() => tap($("yes")), () => (edit.value = false), () => ($("outer") as any).close()]) {
+        await tap($("edit"));
+        await tap($("del"));
+        await settle();
+        expect([closedby, ...now().slice(0, 5)]).toEqual([closedby, true, true, false, true, true]);
+        await close();
+        await settle();
+        expect([closedby, ...now()]).toEqual([closedby, ...none]);
+      }
+    }
+    // both their exits
+    await tap($("edit"));
+    await tap($("del"));
+    edit.value = false;
+    expect([sure.value, $("outer").hasAttribute("data-closing"), $("inner").hasAttribute("data-closing")]).toEqual([false, true, true]);
+    await settle();
+    // three deep
+    for (const id of ["edit", "del", "more"]) await tap($(id));
+    await settle();
+    await tap($("all"));
+    await settle();
+    expect(now()).toEqual(none);
+    // in a popover, closed by its signal, a button in the dialog, the platform
+    for (const close of [() => (pop.value = false), () => tap($("away")), () => $("pop").hidePopover()]) {
+      await tap($("bpop"));
+      await tap($("ask"));
+      await settle();
+      expect([pop.value, asking.value, shown("pop"), ($("asked") as any).open]).toEqual([true, true, true, true]);
+      await close();
+      await settle();
+      expect([pop.value, asking.value, shown("pop"), ($("asked") as any).open, active()]).toEqual([false, false, false, false, "bpop"]);
+    }
+    // the inner one alone
+    await tap($("edit"));
+    await tap($("del"));
+    await tap($("no"));
+    await settle();
+    expect(now()).toEqual([true, false, false, true, false, false, "del"]);
   });
 
   test("popover: its closes button, or its opens button while open, plays its exit before it hides; opened again meanwhile, it stays (#98)", async () => {
