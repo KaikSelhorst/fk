@@ -91,8 +91,8 @@ const Security = () => (
       with <code>{'if (typeof window !== "undefined")'}</code> or <code>{'if (typeof window === "undefined")'}</code>. The build stops too where code for the browser only uses what only the server has. With a part for each side,
       as <code>if (isServer) db.on("error", report); else start(API)</code>, the server's is taken out, with the import only it names, in a function or a component too. <code>isServer</code> may be a constant, there or
       at the top of the file, that says <code>typeof window === "undefined"</code> or <code>!globalThis.window</code>; and, at the top of the file or of a module of the app's, a function that takes nothing or an object's key that nothing writes to,
-      also in an object in it (<code>config.side.isServer</code>).
-      Not a package's, nor a function inside another, nor an object with another name (<code>const side = config.side</code>): write <code>typeof window</code> there.
+      also in an object in it (<code>config.side.isServer</code>), and by another name of the object, in a function too (<code>const {"{ side }"} = config</code>).
+      Not a package's, nor a function inside another, nor an object that a list or a function of the app's is given: write <code>typeof window</code> there.
     </p>
     <p>
       <b>What it cannot tell stays</b>, as the page may count on it to run: an assignment to <code>globalThis</code> (
