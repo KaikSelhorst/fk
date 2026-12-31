@@ -17,7 +17,7 @@ const Lists = () => (
     <p>
       A list is a <code>.map()</code>. Over something live (a signal's <code>.value</code>, props, or a store made in the same file), the
       compiler makes it a <code>For</code>: one row per item. A store imported from another file needs the <code>For</code> written. When the list changes, rows are moved instead of made again, with the fewest moves, so they keep
-      their state. Over a fixed array it stays a plain <code>.map()</code>, and costs nothing. So does a row that reads a signal outside its
+      their state: where the browser has <code>moveBefore()</code>, the focus in a row and a dialog or a menu open in it too. Over a fixed array it stays a plain <code>.map()</code>, and costs nothing. So does a row that reads a signal outside its
       JSX (<code>{"(x) => x + suffix.value"}</code>): the whole list is made again when that signal changes, so the row is never stale.
     </p>
     <Code>{`
@@ -88,7 +88,8 @@ const Lists = () => (
     <h2>Virtual lists</h2>
     <p>
       <code>VirtualList</code>, from <code>fk/virtual</code>, renders only the rows in view and <code>overscan</code> rows (3) on each side. They
-      come from a fixed pool: scrolling moves rows and changes what they show, it creates none. Only bundled when imported.
+      come from a pool: scrolling moves rows and changes what they show, it creates none. They are in the document in the list's order, so
+      Tab goes through all of the list. Only bundled when imported.
     </p>
     <Code>{`
       import { VirtualList } from "fk/virtual";
@@ -105,6 +106,11 @@ const Lists = () => (
       <li>
         <code>item</code> and <code>index</code> are signals: a row of the pool shows another item as the list scrolls. <code>each</code> takes an
         array, a signal or a store array.
+      </li>
+      <li>
+        What a row holds has to come from its item (<code>value={"{user.value.note}"}</code>): a text typed in a field, or an open{" "}
+        <code>&lt;details&gt;</code>, stays with the row, which is another item's after a scroll. The row with the focus is the exception: it
+        keeps its item, out of view too, until the focus leaves it.
       </li>
       <li>
         <code>class</code>, <code>style</code> and other props (<code>id</code>, <code>onScroll</code>…) go to the scrolling element.
@@ -127,7 +133,7 @@ const Lists = () => (
       </VirtualList>
     `}</Code>
     <p>
-      100,000 rows, CPU 4×: mounted in 11.2 ms and scrolled at 280 µs per row step; Solid with TanStack Virtual takes 22.7 ms and 968 µs.
+      100,000 rows, CPU 4×: mounted in 11 ms and scrolled at 280 µs per row step; Solid with TanStack Virtual takes 17 ms and 570 µs.
     </p>
   </>
 );

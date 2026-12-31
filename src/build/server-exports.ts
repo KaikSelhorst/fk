@@ -18,7 +18,7 @@ import { readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { DATA_FILE, TYPED } from "./data";
 import { askWindow, eachSide, forBrowser, live, named, onBoth, runsAtLoad } from "./kept";
-import { fileOf, type Files, newFiles } from "./files";
+import { fileOf, plain, type Files, newFiles } from "./files";
 import { askingWindow, importedBy, sidesOf } from "./side";
 import { serverName } from "./server-fns";
 import { codeOf, doing, LOADS, loadsOf, scan, serverArms, type Scan, statementOf } from "./split";
@@ -100,6 +100,9 @@ export function serverExports(entries: string[], routes: string | undefined, own
     // (its own error comes with the build)
     if (file === null) return null;
     let { code, read: s } = askingWindow(file.code, "js", importedBy(path, files), file.read);
+    // (where it asks, it is asked as it is written, as the build asks it: what is only read with the types gone,
+    // `(env as { f(): void }).isServer`, would leave an import there of an export that is gone, #690)
+    if (code !== file.code) (code = plain(askingWindow(file.source, /\.m?ts$/.test(path) ? "ts" : /\.m?js$/.test(path) ? "js" : "tsx", importedBy(path, files)).code, path)), (s = scan(code));
     const asks = code !== file.code;
     const typed = TYPED.test(file.source);
     const asked = askWindow(code, "js");
