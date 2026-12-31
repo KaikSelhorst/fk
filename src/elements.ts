@@ -10,6 +10,12 @@ export const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", 
  */
 export const LF_TAGS = new Set(["pre", "listing", "textarea"]);
 
+/**
+ * The components' attributes (src/components/, GUIDELINES.md "Components"): each given a signal,
+ * on the platform's element; `popover` too, given an expression (a string is HTML's attribute).
+ */
+export const UI = new Set(["modal", "popover", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "listbox", "option", "menu", "tooltip", "shows", "toast", "contextmenu"]);
+
 /** Props that the runtime always sets as DOM properties (never as attributes). */
 export const PROPERTIES = new Set([
   "value",

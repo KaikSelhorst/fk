@@ -131,7 +131,9 @@ export default () => {
       <h3>Only what you use</h3>
       <p>
         No import, no wrapper: the compiler sees the attribute and brings in its module. An app that writes none carries none of their
-        code; one that does carries only theirs.
+        code; one that does carries only theirs. So it is written on the element, or on a component that spreads its props on one:
+        in an object spread on it (<code>{'<button {...tabOf("log")}>'}</code>) the compiler does not see it, it does nothing, and{" "}
+        <code>fk dev</code> says so.
       </p>
       <Ref
         head={["Component", "gzip"]}

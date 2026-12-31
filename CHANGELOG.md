@@ -407,6 +407,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
 - And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
   `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
+- Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
+  (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
 ### Changed
 

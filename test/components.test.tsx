@@ -676,6 +676,31 @@ describe.skipIf(!compiled)("components", () => {
     expect([from("none", "ArrowDown"), from("c", "ArrowDown"), from("a", "ArrowUp")]).toEqual(["a", "c", "a"]);
   });
 
+  test("in an object spread on an element they do nothing, and development says so: not of one given to a component, or of a value that is no signal (#701)", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const view = signal("code");
+    const tabOf = (value: string): any => ({ tab: view, value });
+    const live = signal<any>({ toggle: view });
+    const Tab = (p: any) => <button {...p} />;
+    const Mine = ({ option, ...rest }: any) => <i {...rest}>{option.name}</i>;
+    await mount(() => (
+      <main>
+        <button {...tabOf("log")}>Log</button>
+        <b {...{ get shows() { return view; } }}>live</b>
+        <i {...live.value}>a spread that changes</i>
+        <Tab {...tabOf("code")}>through a component</Tab>
+        <Tab tab={view} value="log">right</Tab>
+        <div {...{ popover: "auto", menu: "file" } as any}>HTML's own, and text</div>
+        <Mine option={{ name: "the component's own" }} />
+      </main>
+    ));
+    const said = warn.mock.calls.map(([m]) => String(m));
+    warn.mockRestore();
+    expect(said.map((m) => /^fk: <(\w+ \w+)> does nothing: (\w+) came in an object spread on it, .* Write (\w+)=\{…\} on the element or its component/.exec(m)?.slice(1))).toEqual([
+      ["button tab", "tab", "tab"], ["b shows", "shows", "shows"], ["i toggle", "toggle", "toggle"], ["button tab", "tab", "tab"],
+    ]);
+  });
+
   test("role=\"toolbar\" compiles to its keys, written as is or given to a component; any other role does not", async () => {
     const { compile } = await import("../src/compiler");
     expect(compile(`export const T = () => <div role="toolbar"><button>B</button></div>;`)).toContain("_$toolbar(");
