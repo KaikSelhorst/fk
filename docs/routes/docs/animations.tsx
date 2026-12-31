@@ -43,7 +43,8 @@ const Animations = () => (
       </li>
       <li>
         <b>Any library</b>: <code>enter</code> and <code>leave</code> get the element; fk waits for what <code>leave</code> returns, a
-        promise, an <code>Animation</code> or a library's tween.
+        promise, an <code>Animation</code> or a library's tween. One that throws is one with no animation: the element goes at once, and
+        the error is in the console.
       </li>
     </ul>
     <Code>{`

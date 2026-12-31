@@ -194,7 +194,7 @@ function element(tag: string, props: Record<string, unknown>, compiledChildren: 
   // a tag from data (Dynamic's component, h()): one name, as the browser's createElement takes, never markup of its own
   if (!TAG.test(tag)) throw new Error(`fk: fk expected a tag name (div, my-element) and found ${JSON.stringify(tag)}: a tag is a letter, then no space, quote, <, >, / or =`);
   // a <select>'s value: its selected option (see $ssel), not an attribute
-  const select = tag === "select" && props.value !== undefined;
+  const select = tag === "select" && "value" in props;
   let html = "<" + tag + attrs(select ? { ...props, value: undefined } : props, tag) + (tag === "a" && "href" in props ? $scur(props.href) : "");
   html += ">";
   if (VOID.has(tag)) return html;
@@ -211,7 +211,7 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
   // (the props' own: never one a prototype from data holds)
   const own = (k: string) => (Object.hasOwn(props, k) ? props[k] : undefined);
   const html = own("innerHTML");
-  if (html != null) return String(readThrough(html));
+  if (html != null) return $sraw(html);
   const t = own("textContent") ?? own("innerText");
   // a style's or a script's text: raw (see $srt)
   if (tag === "style" || tag === "script") return rawText(t != null ? String(readThrough(t)) : text(props.children), tag === "script");
@@ -230,9 +230,11 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
   let s = "";
   // a <button> with no type: `type="button"` from its component's attribute, once (see $sui)
   let typed = tag !== "button" || props.type != null;
+  // (`open` is one on a <details> alone, given a signal; else HTML's attribute)
+  const isUi = (k: string) => UI.has(k) || (k === "open" && tag === "details");
   // a component's value: what the element stands for in its signal, not its attribute (a combobox's alone
   // is the input's; a field's with a tip or a context menu only, the field's)
-  const valued = Object.keys(props).some((k) => UI.has(k) && k !== "combobox" && k !== "listbox" && (props[k] as { peek?: unknown } | null)?.peek !== undefined && !(BESIDE.has(k) && ownsValue(tag, props.name != null)));
+  const valued = Object.keys(props).some((k) => isUi(k) && k !== "combobox" && k !== "listbox" && (props[k] as { peek?: unknown } | null)?.peek !== undefined && !(BESIDE.has(k) && ownsValue(tag, props.name != null)));
   for (const k of Object.keys(props)) {
     if (SKIP.has(k) || ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on…, any case (HTML reads ONCLICK as onclick) */ || !named(k)) continue;
     // a default is the attribute HTML has for it (as the compiler writes it); the value itself wins
@@ -243,7 +245,7 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
     const signal = (props[k] as { peek?: unknown } | null)?.peek !== undefined;
     if (k === "value" && valued) continue;
     if (k === "class") s += $scls(props[k]);
-    else if ((UI.has(k) || k === "popover") && signal) {
+    else if ((isUi(k) || k === "popover") && signal) {
       const ui = $sui(k, props[k], props.value, typed, props.id != null, props.tabindex != null || props.tabIndex != null, props["data-popover"] === "manual");
       typed ||= ui.startsWith(' type="button"');
       s += ui;
@@ -397,10 +399,16 @@ export function $sa(name: string, value: unknown): string {
  * A `<select value>`'s options, the one with that value marked `selected`
  * (HTML has no value on a select: what it shows is its selected option). An
  * option's value is its value attribute, else its text, as browsers read it.
+ * With none given it is the option of "" ("Choose a plan": a disabled one, the
+ * browser would pass over), unless the app wrote another `selected`; `has`: a
+ * spread with no `value` in it says nothing of it.
  */
-export function $ssel(value: unknown, options: string): string {
-  const v = readThrough(value);
-  if (v == null) return options;
+export function $ssel(value: unknown, options: string, has = true): string {
+  let v = readThrough(value);
+  if (v == null) {
+    if (!has || /<option(?:\s[^\s=>]+(?:="[^"]*")?)*?\sselected(?=[\s=>])/.test(options)) return options;
+    v = "";
+  }
   const attr = escAttr(String(v));
   const text = String(v).replace(/\s+/g, " ").trim();
   let found = false;
@@ -473,7 +481,10 @@ const rawText = (s: string, script = false, to: Place = place) => {
 /** A raw property that fills the element (`innerHTML`). */
 export function $sraw(value: unknown): string {
   const v = readThrough(value);
-  return v == null ? "" : String(v);
+  if (v == null) return "";
+  // (fk dev looks at how the page's elements are nested: what is in here is the app's to write, see src/dev/nesting.ts)
+  if (process.env.NODE_ENV !== "production") (globalThis as { [k: symbol]: ((html: string) => void) | undefined })[Symbol.for("fk.devRaw")]?.(String(v));
+  return String(v);
 }
 
 /** A spread on a compiled element: its attributes (a select's value is not one: see $ssel). */

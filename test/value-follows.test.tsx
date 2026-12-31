@@ -418,20 +418,23 @@ describe.skipIf(!compiled)("a component's value follows its props (#640)", () =>
     const user = signal<{ id?: number }>({ id: 1 });
     const sections = signal<unknown>([1, 3]);
     const flag = signal<unknown>(true);
+    // (one that is a component's: its value comes with the spread, #699)
+    const Section = (q: any) => <details {...q}><summary>{q.value}</summary>…</details>;
     const Row = (p: { user: { id?: number } }) => (
       <div>
         <details id="d" open={sections} value={p.user.id}><summary>{p.user.id}</summary>…</details>
+        <Section id="c" open={sections} value={p.user.id} />
         <button id="f" toggle={flag} value={p.user.id}>{p.user.id}</button>
       </div>
     );
     await page(() => <Row user={user.value} />);
-    expect([$("d").open, attr("f", "aria-pressed")]).toEqual([true, "false"]);
+    expect([$("d").open, $("c").open, attr("f", "aria-pressed")]).toEqual([true, true, "false"]);
     user.value = { id: 2 };
     await settle();
-    expect([$("d").open, sections.value]).toEqual([false, [1, 3]]);
+    expect([$("d").open, $("c").open, sections.value]).toEqual([false, false, [1, 3]]);
     user.value = { id: 3 };
     await settle();
-    expect([$("d").open, sections.value]).toEqual([true, [1, 3]]);
+    expect([$("d").open, $("c").open, sections.value]).toEqual([true, true, [1, 3]]);
     user.value = {};
     await settle();
     expect(attr("f", "aria-pressed")).toBe("true");

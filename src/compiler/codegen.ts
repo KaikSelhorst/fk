@@ -36,7 +36,8 @@ const isMotion = (a: Attr): boolean => a.kind !== "spread" && (a.name === "enter
 /** What animates it, as written (`leave` alone: true, its CSS). */
 const motionOf = (a: Attr) => (a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true");
 /** On an element: its components' attributes, and `open={…}` on a <details> (a signal, or the attribute: see $open). */
-const uiOn = (el: ElementNode) => (a: Attr): boolean => isUi(a) || (el.name === "details" && a.kind === "expr" && a.name === "open");
+const uiOn = (el: ElementNode) => (a: Attr): boolean => isUi(a) || (el.name === "details" && isOpen(a));
+const isOpen = (a: Attr) => a.kind === "expr" && a.name === "open";
 const hasAttr = (el: ElementNode, name: string) => el.attrs.some((a) => a.kind !== "spread" && a.name === name);
 /** Whether the element's `value` is its component's (what it stands for in its signal): a combobox's is the input's own, and so is a field's with a tip or a context menu only. */
 const valued = (el: ElementNode) => el.attrs.some((a) => uiOn(el)(a) && !LIST.has(nameOf(a)) && !(BESIDE.has(nameOf(a)) && ownsValue(el.name, hasAttr(el, "name"))));
@@ -96,7 +97,7 @@ function listRoles(root: ElementNode): Map<ElementNode, string> {
 }
 const codeOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).code;
 const nameOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).name;
-const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$value", "$val", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$live", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$value", "$val", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$live", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link", "$details"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
 const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$sui", "$text", "$Title", "$Html", "$Meta", "$Link"];
 
@@ -166,15 +167,15 @@ interface ChildValue {
 /** An expression's code that makes elements: JSX compiled in it, or a list or a condition of them. */
 const MAKES = /(?<![\w$\u0080-\uffff])_\$(?:tpl|c|if)\(/;
 
-/** Local names of the THUNK_PROPS components imported from `module` (`import { For as Each } from "fk"`), each with its own name. */
-function thunkComponents(src: string, module: string): Map<string, string> {
+/** Local names of the THUNK_PROPS components, and of Dynamic, imported from `module` (`import { For as Each } from "fk"`), each with its own name. */
+function fkComponents(src: string, module: string): Map<string, string> {
   const out = new Map<string, string>();
   const from = module.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = new RegExp(`import\\s*(?:type\\s+)?(?:[\\w$\\u0080-\\uffff]+\\s*,\\s*)?\\{([^}]*)\\}\\s*from\\s*["']${from}["']`, "g");
   for (let m; (m = re.exec(src)) !== null; )
     for (const spec of m[1]!.split(",")) {
       const [name, local] = spec.trim().replace(/^type\s+/, "").split(/\s+as\s+/);
-      if (name !== undefined && THUNK_PROPS.has(name) && !/^type\s/.test(spec.trim())) out.set((local ?? name).trim(), name);
+      if (name !== undefined && (THUNK_PROPS.has(name) || name === "Dynamic") && !/^type\s/.test(spec.trim())) out.set((local ?? name).trim(), name);
     }
   return out;
 }
@@ -254,7 +255,7 @@ export class Codegen {
       let attrs = "";
       for (; k < at && s[k] !== ">"; k++) (attrs += s[k]), s[k] === "{" && (k = (matching(s, k) ?? at) - 1);
       const child = /^>\s*(?=\{)/.exec(s.slice(k, at));
-      if (child !== null) gives(k + child[0].length, this.thunked.get(x[1]!) === "For" && !/\sby\s*=/.test(attrs));
+      if (child !== null) gives(k + child[0].length, this.named.get(x[1]!) === "For" && !/\sby\s*=/.test(attrs));
     }
     // (`const c = signal(…)` in a block that is not closed yet)
     for (const x of before.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])(?:const|let|var)\\s+${named}`, "g"))) {
@@ -275,7 +276,7 @@ export class Codegen {
   }
 
   /** see thunkComponents */
-  private thunked: Map<string, string>;
+  private named: Map<string, string>;
   /** the elements around the JSX being compiled, within a template (a head tag inside <head> or <svg> stays) */
   private ancestors: string[] = [];
   /**
@@ -304,7 +305,7 @@ export class Codegen {
     /** which imports with no extension are of data files (see CompileOptions.data) */
     private data?: (spec: string) => boolean,
   ) {
-    this.thunked = thunkComponents(src, module);
+    this.named = fkComponents(src, module);
     // (a source with the mark's character in it: a longer run of them, which it does not have)
     while (src.includes(this.mark_)) this.mark_ += MARK;
   }
@@ -513,7 +514,7 @@ export class Codegen {
     else if (isIntrinsic(node.name)) {
       if (!this.compilableRoot(node)) return { code: this.emitJSX(node), jsx: true };
       code = this.template(node);
-    } else if (this.thunked.get(node.name) === "For" && node.attrs.some((a) => a.kind === "string" && a.name === "by" && a.value === "index")) {
+    } else if (this.named.get(node.name) === "For" && node.attrs.some((a) => a.kind === "string" && a.name === "by" && a.value === "index")) {
       // rows matched by position: the list by index, its own (smaller, faster) code
       code = this.component({ ...node, attrs: node.attrs.filter((a) => a.kind === "spread" || a.name !== "by") }, "_$Index");
     } else code = this.component(node);
@@ -576,7 +577,7 @@ export class Codegen {
    * own (a class, an hour): tied only to an element that was given them, which setProp notes on it (#643).
    * $spread knows nothing of them but to call it, last; the server's reads them as written.
    */
-  private uiRef(attrs: Attr[], at: number): { attrs: Attr[]; hidden: string; tie: string } {
+  private uiRef(attrs: Attr[], at: number, isUi: (a: Attr) => boolean): { attrs: Attr[]; hidden: string; tie: string } {
     const v = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "value");
     const vc = v === undefined ? "" : `, ${v.kind === "expr" ? `(${v.code})` : v.kind === "string" ? JSON.stringify(v.value) : "true"}`;
     // (one that may change: followed, see $val)
@@ -588,7 +589,7 @@ export class Codegen {
     // (a tip's alone, on what may be a field: see $value)
     const may = vc !== "" && mayOwn(attrs);
     const given = live(may ? `, _$value(_el, () => ${vc.slice(2)}, _q)` : vc);
-    const calls = ui.map((a) => `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${LIST.has(nameOf(a)) ? "" : given}); }`);
+    const calls = ui.map((a) => nameOf(a) === "open" ? `_$open(_el, () => (${codeOf(a)})${live(vc)});` : `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${LIST.has(nameOf(a)) ? "" : given}); }`);
     // `role="toolbar"`, `role="menubar"`: kept for the element, and its keys given to it
     for (const a of attrs) if (keyed(a)) calls.push(`${keyed(a)}(_el);`);
     for (const a of attrs) if (isMotion(a)) calls.push(`if (_el.$$${nameOf(a)}) _$${nameOf(a)}(_el, (${motionOf(a)}));`);
@@ -609,8 +610,11 @@ export class Codegen {
     // a component given a component's attribute, or `enter` or `leave`: see uiRef
     let hidden = "";
     let tie = "";
-    if (!this.ssr && node.attrs.some((a) => isUi(a) || isMotion(a) || keyed(a) !== null)) {
-      const r = this.uiRef(node.attrs, node.start);
+    // (`<Dynamic component="details" open={faq}>`: as on a <details>)
+    const details = this.named.get(node.name) === "Dynamic" && node.attrs.some((a) => a.kind === "string" && a.name === "component" && a.value === "details");
+    const ui = (a: Attr) => isUi(a) || (details && isOpen(a));
+    if (!this.ssr && node.attrs.some((a) => ui(a) || isMotion(a) || keyed(a) !== null)) {
+      const r = this.uiRef(node.attrs, node.start, ui);
       node = { ...node, attrs: r.attrs };
       hidden = r.hidden;
       tie = r.tie;
@@ -627,7 +631,7 @@ export class Codegen {
       children = kids.some((k) => k.live) ? `get children() { return (${value}); }` : `children: (${value})`;
     }
     // without spreads only: a spread's own `when` must win over the thunk
-    const thunks = this.thunked.has(node.name) && !node.attrs.some((a) => a.kind === "spread") ? ([] as string[]) : null;
+    const thunks = THUNK_PROPS.has(this.named.get(node.name) ?? "") && !node.attrs.some((a) => a.kind === "spread") ? ([] as string[]) : null;
     if (thunks !== null && children !== null && children.startsWith("get ")) {
       thunks.push(`children: () => (${kids.length === 1 ? kids[0]!.code : `[${kids.map((k) => k.code).join(", ")}]`})`);
       children = null;
@@ -792,7 +796,9 @@ export class Codegen {
         const sources = propSources(markup.length > 0 ? attrs.filter((a) => !(markup as Attr[]).includes(a)) : attrs, null, null, false);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const hasChildren = el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
-        ops.push(`_$spread(${ref(path)}, ${value(props)}, ${svgArg(svg)}, ${hasChildren});`);
+        // (a <details>': its `open` may be a component's, see $details)
+        const given = el.name === "details" ? `_$details(${ref(path)}, ${value(props)})` : value(props);
+        ops.push(`_$spread(${ref(path)}, ${given}, ${svgArg(svg)}, ${hasChildren});`);
         for (const a of markup) {
           const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
           const { v, extra } = arg(a.kind === "expr" ? classify(code) : { code, live: false, deref: false });
@@ -987,6 +993,8 @@ export class Codegen {
       const spread = el.attrs.some((a) => a.kind === "spread");
       // a <select>'s value: which of its options is selected (see $ssel)
       let selected: string | null = null;
+      // (a spread may have none)
+      let has = "";
       if (spread) {
         // markup written in the JSX (innerHTML, srcdoc): its own, as a spread's is left out (see $ss)
         const markup = el.attrs.filter((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && isMarkup(a.name));
@@ -994,8 +1002,10 @@ export class Codegen {
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const p = `_p${decls.push(`_p${decls.length} = ${value(props)}`) - 1}`;
         dyn(`_$ss(${p}, ${JSON.stringify(el.name)})`);
-        if (el.name === "select") selected = `${p}?.value`;
+        if (el.name === "select") (selected = `${p}?.value`), (has = `, ${p} != null && "value" in ${p}`);
         if (!hasContent(el)) fill = `_$ssc(${JSON.stringify(el.name)}, ${p}${there})`;
+        // (its options come in the spread too: `<select {...props} />`)
+        if (fill !== null && selected !== null) fill = `_$ssel(${selected}, ${fill}${has})`;
         for (const a of markup) {
           const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
           const v = val(a.kind === "expr" ? classify(code) : { code, live: false, deref: false });
@@ -1089,7 +1099,7 @@ export class Codegen {
       if (selected !== null) {
         flush();
         const options = parts.splice(start);
-        parts.push(`_$ssel(${selected}, ${options.length > 0 ? options.join(" + ") : '""'})`);
+        parts.push(`_$ssel(${selected}, ${options.length > 0 ? options.join(" + ") : '""'}${has})`);
       }
       stat += `</${el.name}>`;
     };

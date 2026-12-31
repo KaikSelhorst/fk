@@ -1,7 +1,7 @@
 // modal, popover, opens and closes (compiled, see GUIDELINES.md, "Components"):
 // a <dialog> or a popover open while its signal holds its value (truthy, with none), and the buttons that
 // open and close it. The platform does the rest: the top layer, focus, Esc, a click outside.
-import { $exits } from "../dom";
+import { $exits, $plays } from "../dom";
 import { effect, onCleanup } from "../reactive";
 import { click, idOf, keyed, later, now, off, on, oneValue, plain, put, tied, type State } from "./shared";
 
@@ -130,7 +130,7 @@ export function backOf({ $r, $b, localName }: Moving) {
 }
 
 /** Its `enter` as it opens. */
-const enter = (el: Moving) => (el.$n = el.$e?.(el, false));
+const enter = (el: Moving) => (el.$n = el.$e && $plays(el.$e, el, false));
 
 /** Opened again while its exit played: that taken back, and its `enter` again. */
 const again = (el: Moving) => el.hasAttribute("data-closing") && (el.removeAttribute("data-closing"), el.$x!(), enter(el), true);
@@ -154,7 +154,7 @@ function shut(el: Moving, kept: () => boolean, done: () => void, shown: Animatio
   // (what plays in it before is the app's)
   const had = leave ? all() : [];
   el.setAttribute("data-closing", "");
-  const r = leave ? leave(el, true) : undefined;
+  const r = leave ? $plays(leave, el, true) : undefined;
   const plays = all();
   // an exit holds its last frame, as an element that is removed needs: this one is the same the next
   // time, and would open unseen (#682). The CSS's go with data-closing

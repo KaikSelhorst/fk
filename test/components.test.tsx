@@ -3,7 +3,7 @@
 // focus, popovers, dialogs): components-page.test.tsx.
 import { document, fire, key } from "./dom-shim";
 import { describe, expect, spyOn, test } from "bun:test";
-import { For, hydrate, signal } from "fk";
+import { Dynamic, Dynamic as Tag, For, hydrate, signal } from "fk";
 import * as ssrPage from "./ssr/components";
 import { serverRender } from "./ssr-helpers";
 
@@ -296,6 +296,43 @@ describe.skipIf(!compiled)("components", () => {
     expect(open.value).toBe(false);
     dispose();
     root.remove();
+  });
+
+  test("a leave that throws, or an enter: a dialog, a popover and a menu close all the same, with no animation, and open again (#786)", async () => {
+    const real = globalThis.reportError;
+    const errors: string[] = [];
+    globalThis.reportError = (e: unknown) => void errors.push((e as Error).message);
+    const [d, p, m] = [signal(false), signal(false), signal(false)];
+    const fails = () => {
+      throw new Error("no .card");
+    };
+    const root = await mount(() => (
+      <div>
+        <dialog id="d" aria-label="Hi" modal={d} enter={fails} leave={fails}><button>x</button></dialog>
+        <div id="p" popover={p} enter={fails} leave={fails}>p</div>
+        <div id="m" menu={m} enter={fails} leave={fails}><button>x</button></div>
+      </div>
+    ));
+    document.body.appendChild(root as any);
+    try {
+      for (const [id, open] of [["d", d], ["p", p], ["m", m]] as const) {
+        const el = byId(root, id);
+        const now = () => [id, id === "d" ? el.open : el.matches(":popover-open"), el.hasAttribute("data-closing"), errors.splice(0)];
+        for (let i = 0; i < 2; i++) {
+          open.value = true;
+          await tick();
+          expect(now()).toEqual([id, true, false, ["no .card"]]);
+          open.value = false;
+          await tick();
+          expect(now()).toEqual([id, false, false, ["no .card"]]);
+          // (a dialog's `close` event comes after)
+          await tick();
+        }
+      }
+    } finally {
+      globalThis.reportError = real;
+      document.body.removeChild(root as any);
+    }
   });
 
   test("modal with enter and leave: enter plays as it opens, each time; leave as it closes, what it returns waited for before close() (#97)", async () => {
@@ -726,6 +763,67 @@ describe.skipIf(!compiled)("components", () => {
     expect([a.open, b.open, m.open, p.open]).toEqual([false, true, true, false]);
   });
 
+  test("open on a component whose <details> has its spread: a signal ties it, with its value; any other is the attribute (#699)", async () => {
+    const [faq, many, plain, whole] = [signal<string | null>("a"), signal<string[]>([]), signal(true), signal(false)];
+    const Rest = ({ title, ...p }: any) => <details class="card" {...p}><summary>{title}</summary></details>;
+    const All = (p: any) => <details {...p} />;
+    const After = (p: any) => <details {...p} class="mine"><summary>after</summary></details>;
+    const Named = ({ open, name }: any) => <details open={open} value={name}><summary>named</summary></details>;
+    const given = { id: "o", open: whole };
+    const none: any = null;
+    const root = await mount(() => (
+      <div>
+        <Rest id="a" title="A" open={faq} value="a" />
+        <Rest id="b" title="B" open={faq} value="b" data-x="1" />
+        <All id="m" open={many} value="m" />
+        <After id="w" class="theirs" open={whole} />
+        <details {...given} /><details id="n" {...none} />
+        <All id="p" open={plain.value} title={faq.value} /><All id="t" open /><All id="f" open={false} />
+        <section id="s"><Named open={faq} name="b" /></section>
+        <Dynamic component="details" id="d" open={faq} value="b" class="card"><summary>D</summary></Dynamic><Tag component="details" id="e" {...{ title: "E" }} open={many} value="m" />
+        <Dynamic component="details" id="g" open={plain.value} />
+      </div>
+    ));
+    const ids = ["a", "b", "m", "w", "o", "n", "p", "t", "f", "d", "e", "g"];
+    const now = () => ids.filter((id) => byId(root, id).open).join(" ");
+    expect(now()).toBe("a p t g");
+    expect(["d", "e"].map((id) => [byId(root, id).getAttribute("value"), byId(root, id).getAttribute("open")])).toEqual([[null, null], [null, null]]);
+    expect([byId(root, "d").className, byId(root, "e").getAttribute("title")]).toEqual(["card", "E"]);
+    const b = byId(root, "b");
+    expect([b.getAttribute("value"), b.getAttribute("open"), b.getAttribute("class"), b.getAttribute("data-x"), byId(root, "w").getAttribute("class"), byId(root, "p").getAttribute("title")]).toEqual([null, null, "card", "1", "mine", "a"]);
+    faq.value = "b";
+    many.value = ["m"];
+    plain.value = false;
+    whole.value = true;
+    await tick();
+    expect([now(), byId(root, "s").firstChild.open, byId(root, "p").getAttribute("title")]).toEqual(["b m w o t d e", true, "b"]);
+    // by its summary: the signal follows, and the other closes
+    byId(root, "a").open = true;
+    byId(root, "a").dispatchEvent(new Event("toggle"));
+    byId(root, "m").open = false;
+    byId(root, "m").dispatchEvent(new Event("toggle"));
+    await tick();
+    expect([faq.value, many.value, now()]).toEqual(["a", [], "a w o t"]);
+  });
+
+  test("open on a component's <details>, the server's page: taken over as it is, one the reader opened before the script stays so (#699)", async () => {
+    const server = await serverRender("components", (app) => app.Sections({ faq: { peek() {}, value: "a" } }));
+    expect(server).toContain('<details class="card" id="a" open data-fk><summary>A</summary></details>');
+    for (const read of [false, true]) {
+      const faq = signal<string | null>("a");
+      const root = document.createElement("div") as any;
+      root.innerHTML = server;
+      const [a, b] = [byId(root, "a"), byId(root, "b")];
+      if (read) b.open = true;
+      hydrate(() => ssrPage.Sections({ faq }), root);
+      await tick();
+      expect([read, byId(root, "a") === a, byId(root, "b") === b, faq.value, a.open, b.open, a.hasAttribute("data-fk")]).toEqual([read, true, true, read ? "b" : "a", !read, read, false]);
+      faq.value = null;
+      await tick();
+      expect([a.open, b.open]).toEqual([false, false]);
+    }
+  });
+
   test("toast: off after its duration (out of its list), a sticky one stays", async () => {
     const a = { text: "Saved", duration: 20 };
     const b = { text: "Offline", duration: 0 };
@@ -964,6 +1062,7 @@ describe.skipIf(!compiled)("components", () => {
     const view = signal("code");
     const tabOf = (value: string): any => ({ tab: view, value });
     const live = signal<any>({ toggle: view });
+    const tag = "details" as string;
     const Tab = (p: any) => <button {...p} />;
     const Mine = ({ option, ...rest }: any) => <i {...rest}>{option.name}</i>;
     await mount(() => (
@@ -975,12 +1074,15 @@ describe.skipIf(!compiled)("components", () => {
         <Tab tab={view} value="log">right</Tab>
         <div {...{ popover: "auto", menu: "file" } as any}>HTML's own, and text</div>
         <Mine option={{ name: "the component's own" }} />
+        <Dynamic component={tag} open={view} value="log" /><Dynamic component={tag} open={true} />
+        <Dynamic component="details" open={view} value="log" />
+        <Dynamic component="dialog" open={view as any} />
       </main>
     ));
     const said = warn.mock.calls.map(([m]) => String(m));
     warn.mockRestore();
     expect(said.map((m) => /^fk: <(\w+ \w+)> does nothing: (\w+) came in an object spread on it, .* Write (\w+)=\{…\} on the element or its component/.exec(m)?.slice(1))).toEqual([
-      ["button tab", "tab", "tab"], ["b shows", "shows", "shows"], ["i toggle", "toggle", "toggle"], ["button tab", "tab", "tab"],
+      ["button tab", "tab", "tab"], ["b shows", "shows", "shows"], ["i toggle", "toggle", "toggle"], ["button tab", "tab", "tab"], ["details open", "open", "open"],
     ]);
   });
 
@@ -1119,6 +1221,8 @@ describe.skipIf(!compiled)("components", () => {
     // its own tabindex written: kept, fk's left out (#102)
     expect(html).toContain('<section tabindex="-1" role="tabpanel" hidden id="fk-s1-own-p" aria-labelledby');
     expect(html).toContain('<details><summary>Returns</summary></details>');
+    // through a component's spread, the same: no `value`, and the signal's text is no attribute (#699)
+    for (const section of ['<details class="card" open data-fk><summary>Shipping', '<details class="card"><summary>Returns', '<details class="card" open=""><summary>Plain']) expect(html).toContain(section);
     expect(html).toContain('<button type="button" aria-pressed="true">B</button>');
     expect(html).toContain('<button type="button" aria-pressed="false">I</button>');
     expect(html).not.toMatch(/ (tab|tabpanel|toggle|modal|opens|menu|tooltip)=/);

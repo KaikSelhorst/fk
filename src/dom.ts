@@ -297,7 +297,7 @@ function holeEnd(start: Node): Node {
       return n;
     }
   }
-  throw new Error(process.env.NODE_ENV !== "production" ? "fk: hydration expected the end of a region (<!---->) after <!--[-->, and found none: the HTML is not what fk/server rendered (render it with renderToResponse, and leave it as sent: no proxy or script rewriting it)" : "fk: hydration found a region with no end");
+  throw new Error(process.env.NODE_ENV !== "production" ? "fk: hydration expected the end of a region (<!---->) after <!--[-->, and found none: the HTML is not what fk/server rendered (render it with renderToResponse, and leave it as sent: no proxy or script rewriting it), or it has an element where HTML does not keep it, through a component (a <div> in a <p>, a link in a link: fk dev's terminal names it)" : "fk: hydration found a region with no end");
 }
 
 /**
@@ -719,8 +719,8 @@ function stays(el: Element, key: string, value: unknown): boolean {
   else if (el.nodeName === "SELECT") {
     const options = [...(el as HTMLSelectElement).options];
     const given = options.find((o) => o.defaultSelected);
-    // (no value yet, `undefined`: the server marks no option, and here it is "", which an option may have)
-    sent = (given === undefined && value === "") || options.find((o) => o.value === String(value)) === given;
+    // (null: no value given, so none is written; "", which no option may have: the server marks none)
+    sent = value === null || (given === undefined && value === "") || options.find((o) => o.value === String(value)) === given;
   } else sent = String(value) === (el as HTMLInputElement).defaultValue;
   if (!sent) changed.delete(f);
   return sent;
@@ -1217,7 +1217,7 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
  * carries none of them; the server's HTML has its roles, so the page looks right (#701).
  */
 function untied(el: Element, key: string, value: unknown) {
-  if (UI.has(key) && isSignal(typeof value === "function" ? untrack(value as () => unknown) : value))
+  if ((UI.has(key) || (key === "open" && el.localName === "details")) && isSignal(typeof value === "function" ? untrack(value as () => unknown) : value))
     console.warn(`fk: <${el.localName} ${key}> does nothing: ${key} came in an object spread on it, or through the JSX runtime. Write ${key}={…} on the element or its component, in a module built with fk's plugin (fk dev, fk build; in tests, its preload)`);
 }
 
@@ -1761,22 +1761,56 @@ function updateProperty(this: Binding<Record<string, unknown>>) {
 }
 
 function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
+  const none = value == null;
   // null: the property as the element starts (a media element's volume and rates 1, its pitch kept; its time not sought)
-  if (value == null) {
+  if (none) {
     if (key === "currentTime") return;
+    // (the attribute, which "" is not the same as: a checkbox with none is "on", an <option> its text)
+    if (key === "value" && valued(el)) return (el as unknown as Element).removeAttribute(key);
     value = key === "preservesPitch" ? true : key === "volume" || key.endsWith("aybackRate") ? 1 : "";
   }
-  if (hy !== null && hy.stays(el as unknown as Element, key, value)) value = el[key];
-  else el[key] = value;
+  // a <select> made with no value given: what the server's HTML has (see unset)
+  const own = none && key === "value" && el.nodeName === "SELECT" && !("$$value" in el);
+  if (hy !== null && hy.stays(el as unknown as Element, key, own ? null : value)) value = el[key];
+  else if (own) unset(el as unknown as HTMLSelectElement);
+  else if (key !== "value" || el.nodeName !== "INPUT" || !typing(el as unknown as HTMLInputElement, value)) el[key] = value;
   // a <select>'s value: kept, and set again when its children change (its options come
   // after it, load later, or are made again: the selected one gone, the browser picks the first)
   if (key === "value" && el.nodeName === "SELECT") {
     // the reader's pick replaces it (a change of options keeps their choice)
     if (!("$$value" in el)) (el as unknown as Element).addEventListener("change", picked);
-    el.$$value = value === "" ? undefined : value;
+    // (null: none given yet)
+    el.$$value = value !== "" ? value : own ? null : undefined;
+    // back to no value, with no option of "": the first one
+    const s = el as unknown as HTMLSelectElement;
+    if (none && !own && s.selectedIndex < 0 && !listed(s)) s.selectedIndex = [...s.options].findIndex((o) => !o.matches(":disabled"));
   }
   else if (key === "value" && el.nodeName === "INPUT") hold(el, value);
 }
+
+/** Where `value` is the attribute, and none is not "": these elements, and an <input> of these types. */
+const valued = (el: Bag) => /^(?:LI|METER|OPTION|PROGRESS|checkbox|radio|submit|reset)$/.test((el.nodeName === "INPUT" ? el.type : el.nodeName) as string);
+
+/**
+ * Whether `value` is what the reader is typing in `el`. While that is no number or date yet ("-", "1e", the month's 0)
+ * the browser gives "", and what the app does with it comes back here: "" written again would empty the field.
+ */
+const typing = (el: HTMLInputElement, value: unknown) =>
+  // (NaN: a signal that holds `valueAsNumber`; it has 0 for "-0", on the way to -0.5)
+  (el.value === (Number.isNaN(value) ? "" : String(value)) || (value === 0 && el.value === "-0")) && (el.getRootNode() as Document).activeElement === el;
+
+/**
+ * A <select> given no value: its option of "" ("Choose a plan", which may be disabled) is the one chosen, unless the app
+ * wrote another `selected`; with none, it is the browser's to choose. The server's HTML says the same (see its $ssel).
+ */
+function unset(el: HTMLSelectElement) {
+  const options = [...el.options];
+  const i = options.some((o) => o.defaultSelected) ? -1 : options.findIndex((o) => o.value === "");
+  if (i >= 0) el.selectedIndex = i;
+}
+
+/** Whether a <select> shows its options as a list, with none chosen until the reader does. */
+const listed = (el: HTMLSelectElement) => el.multiple || el.size > 1;
 
 /** Keeps what an <input> was given, and what the browser made of it (see setAttribute). */
 function hold(el: Bag, value: unknown) {
@@ -1799,15 +1833,19 @@ function asDefault(el: Bag, key: string, late = false) {
   if (key.startsWith("default")) el["$$" + key.toLowerCase()] = true;
   if ((key !== "value" && key !== "checked" && key !== "selected") || (hy === null && !late && el.isConnected)) return;
   if (key === "value" && el.nodeName === "SELECT") {
-    const o = (el as unknown as HTMLSelectElement).selectedOptions[0];
+    const s = el as unknown as HTMLSelectElement;
+    const o = s.selectedOptions[0];
     // (none yet: its options come after, see selectPending)
-    el.$$due = o === undefined;
-    if (o !== undefined && hy === null) o.defaultSelected = true;
+    const given = el.$$value !== null;
+    el.$$due = given ? o === undefined : s.options.length === 0;
+    // (no value given: the browser's choice is no default, the server marks none either, but for the one of "")
+    if (o !== undefined && hy === null && (given || o.value === "")) o.defaultSelected = true;
   } else if (hy !== null || el["$$default" + key]) return;
   else if (key === "checked") el.defaultChecked = el.checked;
   else if (key === "selected") el.defaultSelected = el.selected;
-  // (an <output>'s default is its text; an <input>'s value as it was given, which a range may hold only later)
-  else if (el.nodeName !== "OUTPUT") {
+  // (an <output>'s default is its text; an <input>'s value as it was given, which a range may hold only later; a
+  // checkbox's is the attribute already)
+  else if (el.nodeName !== "OUTPUT" && !valued(el)) {
     const v = String(el.$$value ?? el.value);
     if (v !== el.defaultValue) el.defaultValue = v;
   }
@@ -1820,7 +1858,8 @@ function picked(this: Bag) {
 /** Sets a <select>'s value again (see setProperty) once its options changed, if it is not the one selected. */
 function selectPending(el: Node) {
   const v = (el as unknown as Bag).$$value;
-  if (v !== undefined && (el as unknown as Bag).value !== String(v)) (el as unknown as Bag).value = v;
+  if (v === null && (el as unknown as Bag).$$due) unset(el as HTMLSelectElement);
+  if (v != null && (el as unknown as Bag).value !== String(v)) (el as unknown as Bag).value = v;
   if ((el as unknown as Bag).$$due) asDefault(el as unknown as Bag, "value", true);
 }
 
@@ -1847,6 +1886,12 @@ function setAttribute(el: Element, key: string, value: unknown) {
     (el as unknown as Bag).value = (el as unknown as Bag).$$value;
     hold(el as unknown as Bag, (el as unknown as Bag).$$value);
   }
+  // a <select> being made whose options came before its `multiple` or `size`: the browser chose one by then, the first
+  // or the last written `selected`. In a list, those written so, all of them, or none
+  if ((key === "multiple" || key === "size") && el.nodeName === "SELECT" && !el.isConnected) {
+    const s = el as HTMLSelectElement;
+    if (listed(s) && (el as unknown as Bag).$$value == null) for (const o of s.options) o.selected = o.defaultSelected;
+  }
 }
 
 /** What the compiler ties a component's element by (see uiRef in codegen.ts): called with the props the element was given. */
@@ -1862,6 +1907,17 @@ export function $ref(el: Element, fn: unknown) {
 
 /** An element's `enter` or `leave`: it animates the element; fk waits for what `leave` returns (a promise, a tween) and for the element's animations. */
 type Animate = (el: Element, leaving: boolean) => unknown;
+/**
+ * An app's `enter` or `leave` called: what it returns. One that throws is one that animates nothing, its error reported
+ * (the console, the window's error event): what it was to animate still opens, closes and goes (#786).
+ */
+export function $plays(fn: Animate, el: Element, leaving: boolean): unknown {
+  try {
+    return fn(el, leaving);
+  } catch (e) {
+    globalThis.reportError?.(e);
+  }
+}
 /** An element written with `leave`: what animates it (true: its CSS), and, leaving, what it waits for. */
 type Leaving = Node & { $l?: Animate | true; $w?: unknown[] };
 
@@ -1893,7 +1949,7 @@ function leaveRange(parent: Node, from: Node, last: Node, next: unknown): boolea
     // (one that is leaving already goes on: its branch changed again, #636)
     else if (n.$w === undefined) {
       // what to wait for: what its function returns (an Animation's end, a promise, a tween)
-      const r = a === true ? a : a(n as Element, true);
+      const r = a === true ? a : $plays(a, n as Element, true);
       n.$w = [(r as Animation | null)?.finished ?? r];
       if (going.push(n) === 1) queueMicrotask(gone);
     }
@@ -1964,7 +2020,7 @@ export function $enter(el: Element, fn: unknown) {
 function entered() {
   const list = entering;
   entering = [];
-  for (const el of new Set(list)) el.$o || el.$e!(el, false);
+  for (const el of new Set(list)) el.$o || $plays(el.$e!, el, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -2039,6 +2095,8 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
       // the element's own children, as createElement's (the server writes them with no region markers)
       // (in the element's namespace: while wiring a template, inSVG is not its)
       if (!hasChildren) children(el, getter ? () => props.children : props.children, svg && el.localName !== "foreignObject");
+      // (a <select>'s options, after its value: `<select {...props} />`)
+      selectPending(el);
     } else if (k !== "$tie") setProp(el, k, getter && !((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on, any case */ ? () => props[k] : props[k], svg);
   }
   // what a component was given, tied to its element once it has all the rest (its id, its data-popover); not a

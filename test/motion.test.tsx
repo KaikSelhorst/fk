@@ -65,6 +65,14 @@ const controlled = () => {
   return { fn, calls, ends };
 };
 
+/** The errors given to `reportError` meanwhile. */
+const catches = () => {
+  const real = globalThis.reportError;
+  const errors: unknown[] = [];
+  globalThis.reportError = (e: unknown) => void errors.push(e);
+  return Object.assign(errors, { stop: () => void (globalThis.reportError = real) });
+};
+
 // enter and leave are the compiler's (the JSX runtime warns and skips them): compiled only
 const compiled = process.env.FK_COMPILE !== "0";
 
@@ -87,6 +95,34 @@ describe.skipIf(!compiled)("leave", () => {
     out.ends[0]!();
     await tick();
     expect(html(root)).toBe("<div>a<span>y</span>b</div>");
+  });
+
+  test("one that throws animates nothing: the element goes, the others too, and the error is reported; an enter's too (#786)", async () => {
+    const reported = catches();
+    try {
+      const rows = signal([1, 2, 3]);
+      const show = signal(true);
+      const out = controlled();
+      const came: number[] = [];
+      const fails = (i: number) => (el: Element, leaving: boolean) => (i === 2 ? (el.querySelector(".card") as HTMLElement).animate([], 200) : leaving ? out.fn(el, leaving) : came.push(i));
+      const root = mount(() => (
+        <div>
+          <ul>{rows.value.map((i) => <li enter={fails(i)} leave={fails(i)}>{i}</li>)}</ul>
+          {show.value && <p leave={fails(2)}>x</p>}
+        </div>
+      ));
+      await tick();
+      expect([came, reported.length]).toEqual([[1, 3], 1]);
+      rows.value = [];
+      show.value = false;
+      await tick();
+      expect(html(root)).toBe("<div><ul><li data-leaving>1</li><li data-leaving>3</li></ul></div>");
+      for (const end of out.ends) end();
+      await tick();
+      expect([html(root), reported.length]).toEqual(["<div><ul></ul></div>", 3]);
+    } finally {
+      reported.stop();
+    }
   });
 
   test("the only child of its element (a branch written alone in it): the same", async () => {

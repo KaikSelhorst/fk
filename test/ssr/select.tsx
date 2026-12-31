@@ -21,6 +21,32 @@ export const Spread = (p: { props: Record<string, unknown> }) => (
   </select>
 );
 
+// no value given: a disabled option of "", one written `selected` (#769)
+export const Unset = (p: { value?: string; props: Record<string, unknown> }) => (
+  <div>
+    <select value={p.value}>
+      <option value="" disabled>Choose a plan</option>
+      <option title="none selected=yet">Free</option>
+    </select>
+    <select value={p.value}>
+      <option value="" disabled>Choose a plan</option>
+      <option selected>Team</option>
+    </select>
+    <select {...p.props}>
+      <option value="" disabled>Choose a plan</option>
+      <option>Free</option>
+    </select>
+  </div>
+);
+// all of it in a spread, the options too
+const Passed = (p: Record<string, unknown>) => <select {...p} />;
+export const Wrapped = (p: { value?: string }) => (
+  <Passed value={p.value}>
+    <option value="" disabled>Choose a plan</option>
+    <option>Free</option>
+  </Passed>
+);
+
 // an option's value with > in it, written or from data (#215)
 export const Arrows = (p: { v: string }) => (
   <select value={p.v}>
