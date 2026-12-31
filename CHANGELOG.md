@@ -6,6 +6,37 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-31
+
+186 issues (#400–#803), most of them in three places. What is for the server stays
+there: `fk build` leaves a connection, a key or a password that only a `load` or
+a server function uses out of the browser's files in many ways of writing it
+that it did not see, and warns of a text that looks like a secret. The
+components keep the focus, the keys and what is open where the reader left them:
+one in another, in a list's row, in a shadow root, or as they animate out. And a
+page reached by a link has what the same page has when it is loaded, in Firefox
+too: the values of its fields, its errors, its scroll. Two XSS are fixed (#617,
+#632).
+
+An A/B of the table against 0.57.4 (Chrome, CPU 4×, 6 rounds, then 40 samples
+each of the three that seemed slower) has nothing slower past the noise. The
+bundles grew: that of its app is 10,510 B gzip, from 9,394.
+
+What an app may have to change:
+
+- `publish()` takes a socket file's key and its parameters,
+  `publish("/chat/[room]/socket", { params: { room } }, topic, message)`, not a path;
+  the type `SocketPath` is `SocketKey`. (#520, #530)
+- Sessions kept in a store by an earlier version end: their readers sign in
+  again. (#479)
+- A page that calls its own `load` or `paths` stops the build, and so does a
+  statement at a module's top that mixes the server's code and the browser's.
+  (#565, #571, #488)
+- An image, a font, a sound or a video that the server's code reads from the
+  disk is imported `with { type: "file" }`. (#456)
+- A WebSocket message over 1 MB, or the file's `maxSize`, closes its connection. (#483)
+- `href()` and the others throw for a `[param]` that is empty. (#415)
+
 ### Fixed
 
 - Components: a `value` that reads a prop follows it (`<button opens={edit} value={p.user.id}>`), as the
@@ -544,14 +575,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   reached by a link. It had the written one, which nobody chose, and sent it. (#789)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
+- Docs: the select's button is named by its label and what is chosen ("Fruit, Apple"); a screen reader
+  said the value alone, or the label alone. (#686)
+- Docs: a `<Suspense>` goes around what loads, not around the page: while it waits again its content is
+  out of the page, which is then at its top. (#762)
 
 ### Changed
 
-- Smaller bundles for the browser: a `routes/` app with a `<title>` −1.8 kB gzip
-  (21.9 → 20.2 kB, the benchmarks' blog), any other with a `<title>` −1.6 kB, one
-  with a `resource` −0.25 kB. fk's code for the server is left out, and a `<title>`
-  no longer brings what sets a spread's attributes. One that hydrates an
-  `ErrorBoundary` is +0.06 kB.
+- The browser's code is larger than 0.57.4's, by what the fixes of this version add
+  (gzip): the benchmarks' blog 20.8 → 22.2 kB, a page with a counter 15.1 → 16.9, one
+  with a form 15.4 → 17.5, one with a dialog and a menu 17.0 → 20.1. fk's code for the
+  server is left out of it now, and a `<title>` no longer brings what sets a spread's
+  attributes: 1.8 kB less in that blog.
 - A component's `<title>` in an `<svg>` takes text and attributes: a `ref` or an
   event handler on it is ignored, as on the document's.
 
@@ -4393,7 +4428,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.57.4...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/KaikSelhorst/fk/compare/v0.57.4...v0.58.0
 [0.57.4]: https://github.com/KaikSelhorst/fk/compare/v0.57.3...v0.57.4
 [0.57.3]: https://github.com/KaikSelhorst/fk/compare/v0.57.2...v0.57.3
 [0.57.2]: https://github.com/KaikSelhorst/fk/compare/v0.57.1...v0.57.2
