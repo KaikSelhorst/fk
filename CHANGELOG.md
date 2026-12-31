@@ -46,6 +46,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the spread has as the event comes; a `ref` is called once. A spread that reads
   no signal is set as before. ~850 B gzip for an app with a live one, 15 B at most
   with plain ones only, 0 B with none. (#422)
+- `fk/virtual`: the focus stays on its item as the list scrolls. It went to the item that
+  took its place: on "Delete 3", a few Page Down and Enter deleted 27. The row with the
+  focus keeps its item, and what is typed in it, until the focus leaves it. (#639)
+- `fk/virtual`: the rows are in the document in the list's order. Tab left the list after
+  the first 12 rows of 200, and a screen reader read them mixed. (#638)
 - `fk/virtual`: a handler given to `VirtualList` as a live prop
   (`onClick={p.onClick}`) is attached; it was left out. (#422)
 - `fk build`: an app that imports CSS, or an image, builds again over its own
