@@ -28,22 +28,22 @@ export const off = (s: State, value: unknown) => {
 /**
  * The `value` given with a tip or a context menu alone to what may be a field, known only here (a component's
  * element, a <button> whose `name` a spread may have): the field's own then, and none is the tip's.
- * `spread`: the component has done with it what it does, and its spread may have written it on the element.
+ * `spread`: the component has done with it what it does, and its spread may have written it on the element. It stays
+ * there: a <button> may get its `name` after that spread.
  */
 export const $value = (el: Element, value: () => unknown, spread?: boolean): unknown => {
   if (ownsValue(el.localName, el.hasAttribute("name"))) return spread ? undefined : $prop(el, "value", value, false);
   const v = value();
-  if (spread) {
-    // the tip's: off the element, where it is that one (an <li>'s would number it)
-    const had = el.getAttribute("value");
-    const own = el as Element & { value?: unknown };
-    own.value = v;
-    if (had !== el.getAttribute("value") && had !== null) el.setAttribute("value", had);
+  // an <li>'s would number it: off it, where its component's spread wrote that one, and the component no other
+  const li = el as HTMLLIElement;
+  const had = spread && li.localName === "li" ? li.getAttribute("value") : null;
+  if (had !== null) {
+    li.value = v as number;
+    if (had !== li.getAttribute("value")) li.setAttribute("value", had);
     else {
-      own.value = "";
-      el.removeAttribute("value");
+      li.removeAttribute("value");
       // (a live one is written again as it changes)
-      Object.defineProperty(el, "value", { value: own.value, writable: true });
+      Object.defineProperty(li, "value", { value: 0, writable: true });
     }
   }
   return v;

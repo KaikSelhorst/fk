@@ -631,7 +631,7 @@ class MElement extends MNode {
   ) {
     super(1, tag.toUpperCase());
     this.localName = namespaceURI === null ? tag.toLowerCase() : tag;
-    if (this.nodeName === "SELECT" || this.nodeName === "OPTION") formValue(this);
+    if (/^(SELECT|OPTION|BUTTON|LI)$/.test(this.nodeName)) formValue(this);
     if (this.nodeName === "INPUT") rangeValue(this);
     formDefault(this);
     const props: Record<string, string> = {};
@@ -1613,6 +1613,12 @@ function rangeValue(el: MElement) {
  * option has leaves it with none (""), until options are added to it.
  */
 function formValue(el: MElement) {
+  // (a <button>'s is its attribute, an <li>'s too, a whole number)
+  if (el.nodeName === "BUTTON" || el.nodeName === "LI") {
+    const n = (v: unknown) => (el.nodeName === "LI" ? Math.trunc(Number(v)) || 0 : String(v ?? ""));
+    Object.defineProperty(el, "value", { configurable: true, get: () => n(el.getAttribute("value")), set: (v: unknown) => el.setAttribute("value", String(n(v))) });
+    return;
+  }
   if (el.nodeName === "OPTION") {
     Object.defineProperty(el, "value", {
       get: () => el.getAttribute("value") ?? el.textContent,

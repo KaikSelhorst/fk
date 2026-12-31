@@ -89,6 +89,10 @@ const Input = (p: any) => <input {...p} />;
 /** A field that makes its own `value` of the one given, before its spread or after it; and a component that gives it on. */
 const Money = ({ value, last, ...rest }: any) => (last ? <input {...rest} value={`$ ${value}`} /> : <input value={`$ ${value}`} {...rest} />);
 const Framed = (p: any) => <span><Money {...p} /></span>;
+/** A form's button named after its spread, with the `value` it makes or the one given; an <li> of a number of its own, and not. */
+const Act = ({ value, own, ...rest }: any) => (own ? <button {...rest} name="act" value={`item-${value}`}>x</button> : <button {...rest} value={value} name="act">x</button>);
+const Named = (p: any) => <button {...p} name="act">x</button>;
+const Item = ({ nth, ...rest }: any) => (nth ? <li {...rest} value={nth}>x</li> : <li {...rest}>x</li>);
 
 /** Fields with a tip or a context menu: written so, given through a component's spread, and with a component whose value it is (#692). */
 export function Fields(p: { city: { value: string } }) {
@@ -114,6 +118,11 @@ export function Fields(p: { city: { value: string } }) {
       <Money id="made" shows={tip} value={12} />
       <Money id="made-last" last shows={tip} value={p.city.value} />
       <Framed id="made-in" contextmenu={tip} value={7} />
+      <Act id="act" own shows={tip} value={7} />
+      <Act id="act-live" own contextmenu={tip} value={p.city.value} />
+      <Act id="act-same" shows={tip} value={7} />
+      <Named id="act-given" shows={tip} value={7} />
+      <ol><Item id="li" shows={tips} value={5} /><Item id="li-live" shows={tips} value={p.city.value.length} /><Item id="li-nth" nth={3} shows={tips} value={5} /></ol>
     </form>
   );
 }

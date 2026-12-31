@@ -657,26 +657,28 @@ describe.skipIf(!compiled)("components", () => {
   });
 
   test("a field's value is its own with a tip or a context menu: as it opens, live, through a component, in the server's HTML; not one that another component has (#692)", async () => {
-    const own = { in: "Lisbon", menu: "Menu", live: "Porto", box: "weekly", combo: "Porto", do: "publish", rest: "rest", given: "Given", "given-live": "Porto", "given-combo": "Pear", made: "$ 12", "made-last": "$ Porto", "made-in": "$ 7" };
-    const ids = [...Object.keys(own), "b", "t", "s"];
-    const has = (root: Element) => Object.fromEntries(ids.map((id) => [id, byId(root, id).value ?? ""]));
-    const want = { ...own, b: "", t: "", s: "" };
+    const own = { in: "Lisbon", menu: "Menu", live: "Porto", box: "weekly", combo: "Porto", do: "publish", rest: "rest", given: "Given", "given-live": "Porto", "given-combo": "Pear", made: "$ 12", "made-last": "$ Porto", "made-in": "$ 7", act: "item-7", "act-live": "item-Porto", "act-same": "7", "act-given": "7" };
+    const ids = [...Object.keys(own), "b", "t", "s", "li", "li-live", "li-nth"];
+    const has = (root: Element) => Object.fromEntries(ids.map((id) => [id, (/^(li|button)$/.test(byId(root, id).localName) ? byId(root, id).getAttribute("value") : byId(root, id).value) ?? ""]));
+    const want = { ...own, b: "", t: "", s: "", li: "", "li-live": "", "li-nth": "" };
+    // (made in the browser: an <li> has the number its component writes, and a button that may get a `name` yet its value)
+    const made = { ...want, s: "s", "li-nth": "3" };
     const html = await serverRender("components", (app) => app.Fields({ city: { value: "Porto" } }));
     const written = (id: string) => /\svalue="([^"]*)"/.exec(new RegExp(`<\\w+[^>]*\\sid="${id}"[^>]*>`).exec(html)![0])?.[1] ?? "";
     expect(Object.fromEntries(ids.map((id) => [id, written(id)]))).toEqual(want);
     const city = signal("Porto");
     const root = await mount(() => <ssrPage.Fields city={city} />);
-    expect(has(root)).toEqual(want);
+    expect(has(root)).toEqual(made);
     city.value = "Faro";
     await tick();
-    expect(has(root)).toEqual({ ...want, live: "Faro", combo: "Faro", "given-live": "Faro", "made-last": "$ Faro" });
+    expect(has(root)).toEqual({ ...made, live: "Faro", combo: "Faro", "given-live": "Faro", "made-last": "$ Faro", "act-live": "item-Faro" });
     // hydrated, as made
     const at = document.createElement("div") as unknown as Element;
     at.innerHTML = html;
     city.value = "Porto";
     const stop = hydrate(() => ssrPage.Fields({ city }), at);
     await tick();
-    expect(has(at)).toEqual(want);
+    expect(has(at)).toEqual(made);
     stop();
   });
 
