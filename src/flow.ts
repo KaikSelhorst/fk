@@ -41,3 +41,6 @@ export function plainChildren(props: object): unknown {
   const d = Object.getOwnPropertyDescriptor(props, "children");
   return d?.get === undefined ? d?.value : undefined;
 }
+
+/** What a route shows now in the place of another (fk/router sets it, for an element's `leave`: a page change waits for none). */
+export const turned: { to?: unknown } = {};

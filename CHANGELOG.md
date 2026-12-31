@@ -114,6 +114,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   opened; it showed as if the load had passed. (#425)
 - Router: a navigation to a page that fails (a 404) while a layout above it still
   loads shows its error page, once the layout is there; it showed a 500. (#426)
+- `leave`: a page change waits for no exit, also not for that of an element at the page's root: the
+  two pages showed one above the other until it ended. (#637)
 - Routes: a page left before it showed (its data still on its way, its layout
   slow, its layout failed) no longer shows that visit's data, or its failure, on
   a later one: each visit asks the server. (#429)

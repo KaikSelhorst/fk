@@ -45,7 +45,7 @@ import {
 } from "./reactive";
 import { dynamicScript, isMarkup, PROPERTIES, URL_ATTRS, baseUrl, cssKey, enumerated, markupWarning, named, scriptUrl, scriptUrlWarning } from "./elements";
 import { DELEGATED } from "./events";
-import { plainChildren, prop, readThrough, urlOrValue } from "./flow";
+import { plainChildren, prop, readThrough, turned, urlOrValue } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
 import { $Title as headTitle, svgTitle, type Tag } from "./head";
 
@@ -975,7 +975,7 @@ function updateRegion(r: Head) {
     const last = lastOf(r.last);
     p = last.parentNode!;
     at = last.nextSibling;
-    clearRange(p, nodeOf(r.first), last);
+    clearRange(p, nodeOf(r.first), last, v);
   }
   r.text = null;
   let f: First | null = null;
@@ -1116,7 +1116,7 @@ export function sinkToRegion(t: Text, src: Source) {
 function replaceChildren(b: Binding<Element>) {
   const el = b.el;
   // (emptied in one call when it is all the element holds, see clearAll)
-  if (hy === null && el.firstChild !== null) clearRange(el, el.firstChild, el.lastChild!);
+  if (hy === null && el.firstChild !== null) clearRange(el, el.firstChild, el.lastChild!, b.val);
   insertAs(b.svg, el, b.val, null);
 }
 
@@ -1152,10 +1152,10 @@ function clearAll(parent: Node, from: Node, last: Node): boolean {
   return true;
 }
 
-/** Removes the nodes from `from` to `last`, both included. */
-function clearRange(parent: Node, from: Node, last: Node) {
+/** Removes the nodes from `from` to `last`, both included; `next`: what a region shows in their place. */
+function clearRange(parent: Node, from: Node, last: Node, next?: unknown) {
   // an element written with `leave` among them: they stay until it has animated (see $leave)
-  if (leaving?.(parent, from, last)) return;
+  if (leaving?.(parent, from, last, next)) return;
   let k = from;
   for (let i = 0; i < 8 && k !== last; i++) k = k.nextSibling!;
   // a few nodes: clearing the parent is worth it only when they begin it
@@ -1847,7 +1847,7 @@ type Leaving = Node & { $l?: Animate | true; $w?: unknown[] };
  * true when it removed them itself, keeping the elements written with
  * `leave` until they have animated. Undefined in an app without `leave`.
  */
-let leaving: ((parent: Node, from: Node, last: Node) => boolean) | undefined;
+let leaving: ((parent: Node, from: Node, last: Node, next: unknown) => boolean) | undefined;
 
 /**
  * The elements whose exits started in this change: their animations read,
@@ -1858,7 +1858,9 @@ let leaving: ((parent: Node, from: Node, last: Node) => boolean) | undefined;
 let going: Leaving[] = [];
 
 /** The nodes from `from` to `last` removed, but those written with `leave`, which go once animated. */
-function leaveRange(parent: Node, from: Node, last: Node): boolean {
+function leaveRange(parent: Node, from: Node, last: Node, next: unknown): boolean {
+  // another page in the place of this one: it waits for no exit, or the two would show, one above the other
+  if (next !== undefined && next === turned.to) return false;
   // none among them: fk removes them as it does
   for (let n = from as Leaving; n.$l === undefined; n = n.nextSibling!) if (n === last) return false;
   for (let n: Leaving | null = from; n !== null; ) {
