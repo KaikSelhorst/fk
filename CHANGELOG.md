@@ -383,6 +383,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`[name]: true`) no longer leaves out what the page asks for. (#678)
 - And of one with a type, a `!` or parentheses on it: `(env as any).isServer`, `env!.side!.isServer`.
   `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
+- And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
+  `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
 
 ### Changed
 
