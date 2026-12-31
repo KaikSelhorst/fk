@@ -854,6 +854,144 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([tip.value, shown("tip")]).toEqual([false, false]);
   });
 
+  describe("tooltip: the button a tip is at", () => {
+    const tip = signal(false);
+    const over = (id: string) => fire($(id), "pointerenter", { bubbles: false, pointerType: "mouse" });
+    const out = (id: string) => fire($(id), "pointerleave", { bubbles: false, pointerType: "mouse" });
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    /** the button that the tip is at (what it was shown with last), or none */
+    let at: string | undefined;
+    const seen = () => (shown("tip") ? at : "none");
+    const open = async () => {
+      tip.value = false;
+      at = undefined;
+      await page(() => (
+        <main>
+          <button id="before">before</button>
+          <button id="a" shows={tip}>Export</button>
+          <button id="b" shows={tip}>Import</button>
+          <button id="after">after</button>
+          <span id="tip" tooltip={tip} data-delay="0">On the Pro plan</span>
+        </main>
+      ));
+      const show = $("tip").showPopover;
+      $("tip").showPopover = function (o: { source?: { id: string } }) {
+        at = o?.source?.id;
+        show.call(this, o);
+      };
+    };
+
+    test("it goes to the one that has the pointer, or the focus, now; its signal stays on (#693)", async () => {
+      await open();
+      let offs = 0;
+      const { effect } = await import("fk");
+      const stop = effect(() => void (tip.value || offs++));
+      over("a");
+      await wait(5);
+      expect([seen(), offs]).toEqual(["a", 1]);
+      for (const [from, to] of [["a", "b"], ["b", "a"]] as const) {
+        out(from);
+        over(to);
+        await wait(5);
+        expect([seen(), offs]).toEqual([to, 1]);
+      }
+      out("a");
+      await wait(120);
+      expect([seen(), tip.value, offs]).toEqual(["none", false, 2]);
+      $("before").focus();
+      for (const id of ["a", "b"]) {
+        await key("Tab");
+        await wait(5);
+        expect([active(), seen(), offs]).toEqual([id, id, 2]);
+      }
+      await key("Tab");
+      await wait(5);
+      expect([active(), seen()]).toEqual(["after", "none"]);
+      (stop as unknown as () => void)?.();
+    });
+
+    test("the keyboard's focus keeps it as the pointer leaves the button, the tip or another button; Esc and a press hide it for good (#702)", async () => {
+      await open();
+      const focus = async () => {
+        $("before").focus();
+        await key("Tab");
+        await wait(5);
+        expect([active(), seen()]).toEqual(["a", "a"]);
+      };
+      await focus();
+      for (const id of ["a", "tip"]) {
+        over(id);
+        await wait(5);
+        out(id);
+        await wait(120);
+        expect([id, seen()]).toEqual([id, "a"]);
+      }
+      // at another button while the pointer is there, then back
+      over("b");
+      await wait(5);
+      expect(seen()).toBe("b");
+      out("b");
+      await wait(120);
+      expect(seen()).toBe("a");
+      // the focus gone, the pointer at another: it stays there, until the pointer leaves
+      over("b");
+      await wait(5);
+      $("a").blur();
+      await wait(5);
+      expect(seen()).toBe("b");
+      out("b");
+      await wait(120);
+      expect(seen()).toBe("none");
+      for (const hide of [() => key("Escape"), () => tap($("a")), () => (tip.value = false)]) {
+        await focus();
+        over("a");
+        await wait(5);
+        await hide();
+        await wait(5);
+        expect(seen()).toBe("none");
+        out("a");
+        await wait(120);
+        expect([seen(), tip.value]).toEqual(["none", false]);
+      }
+    });
+
+    test("one that no button shows, which the app opens, is seen at the button last hovered, focused or pressed, by a tap too (#693)", async () => {
+      const [hint, copied] = [signal(false), signal(false)];
+      const gone = signal(false);
+      let at: string | undefined;
+      await page(() => (
+        <main>
+          {() => !gone.value && <button id="a" shows={hint} onClick={() => (copied.value = true)}>Copy</button>}
+          <button id="b" shows={hint} onClick={() => (copied.value = true)}>Copy too</button>
+          <span id="hint" tooltip={hint} data-delay="0">Copy</span>
+          <span id="copied" tooltip={copied}>Copied!</span>
+        </main>
+      ));
+      const show = $("copied").showPopover;
+      $("copied").showPopover = function (o: { source?: { id: string } }) {
+        at = o?.source?.id;
+        show.call(this, o);
+      };
+      /** the button it is at, opened after `act` */
+      const after = async (act: () => unknown) => {
+        copied.value = false;
+        at = "none";
+        await act();
+        // (the button's own tip is shown, if it is)
+        await wait(5);
+        copied.value = true;
+        await wait(5);
+        return shown("copied") ? at : "none";
+      };
+      expect(await after(() => {})).toBeUndefined();
+      expect(await after(() => tap($("a")))).toBe("a");
+      expect(await after(() => tap($("b")))).toBe("b");
+      expect(await after(() => over("a"))).toBe("a");
+      expect(await after(async () => (await key("Tab"), $("b").focus()))).toBe("b");
+      expect(await after(() => (over("a"), (gone.value = true)))).toBeUndefined();
+    });
+  });
+
   test("tooltip: a text field focused by a tap, on it or by what a tap runs, shows no tip; from the keyboard it does, and Esc hides it (#651)", async () => {
     const tip = signal(false);
     await page(() => (
