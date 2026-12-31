@@ -201,14 +201,16 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
       const r = (d as HTMLDialogElement).getBoundingClientRect();
       if (e.target === d && (d as HTMLDialogElement).getAttribute("closedby") === "any" && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close();
     });
+  /** The heading's id fk named it by; null, none yet. */
+  let named: string | null = null;
   const show = () => {
     if (!on(s, value, false)) return;
     if (d.open) return void again(d);
     // made with its signal on: open once it is in the page (the change that made it puts it in)
     if (!d.isConnected) return void queueMicrotask(() => d.isConnected && show());
-    // its first heading names it, unless the app named it
-    const h = d.hasAttribute("aria-labelledby") || d.hasAttribute("aria-label") ? null : d.querySelector("h1,h2,h3,h4,h5,h6");
-    if (h !== null) d.setAttribute("aria-labelledby", idOf(h));
+    // its first heading names it, unless the app named it; one made again since (its content behind a condition), too (#612)
+    const h = d.getAttribute("aria-labelledby") !== named || d.hasAttribute("aria-label") ? null : d.querySelector("h1,h2,h3,h4,h5,h6");
+    if (h !== null) d.setAttribute("aria-labelledby", (named = idOf(h)));
     opened(d, t);
     d.showModal();
     enter(d);
