@@ -479,6 +479,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `VirtualList`: the row with the focus keeps its item as the list changes: one added or removed
   above it put the focus, what was typed and an open dialog on another item. A row with a dialog
   or a popover open in it keeps its item too, as the list changes and as it scrolls. (#733)
+- Router: Back after a link to a `#section`, on a page reached by a link and not scrolled yet, goes
+  back to its top. The page stayed at the section. (#753)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
