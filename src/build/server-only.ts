@@ -185,7 +185,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       const load = names.find((n) => LOADS.includes(n))!;
       if (other !== undefined) throw new Error(`${at(start)}: the page uses ${other}, which is declared with ${load}, and fk does not send what gives ${load} to the browser. fk expected ${load} in a declaration of its own, and ${other} in another.`);
       const { start: from, end } = items[by!]!;
-      const use = [...m.slice(from, end).matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])${its[0]}(?![\\w$\\u0080-\\uffff])`, "g"))].at(-1)?.index ?? 0;
+      const use = [...m.slice(from, end).matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)${its[0]}(?![\\w$\\u0080-\\uffff])`, "g"))].at(-1)?.index ?? 0;
       throw new Error(`${at(from + use)}: the page uses ${its[0]}, which fk does not send to the browser. fk expected ${its[0] === "paths" ? "the paths in a constant of their own, that both use" : "what both do in a function of its own, that load and the page call, or in a server function when it is for the server"}.`);
     }
   };

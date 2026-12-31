@@ -1147,6 +1147,20 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
     expect(b.marks.filter((k) => k.startsWith("KEEP_")).length).toBe(2 * all.length);
   }, 30_000);
 
+  test("a name right after `...` is one: an export a namespace is spread for stays, and what is written there counts (#720)", () => {
+    const b = built({
+      "lib/two.ts": 'export const a = "KEEP_A";\nexport const b = { n: "KEEP_B" };\nexport const l = ["KEEP_L"];\nexport const none = "SECRET_NONE";\n',
+      "lib/named.ts": 'const s: any = { n: "KEEP_D" };\nexport { s };\nexport default s;\n',
+      "lib/d.ts": 'import s from "./named";\nexport const d = { s };\n',
+      "lib/list.ts": 'import { a } from "./two";\nimport { s } from "./named";\nexport const list = [a, s];\n',
+      "lib/all.ts": 'import * as two from "./two";\nimport * as ns from "./d";\nexport const all = { ...two.b, more: [...two.l], ...ns.d };\n',
+      "routes/index.tsx": 'import { list } from "../lib/list";\nimport { all } from "../lib/all";\nconsole.log(list, all);\nexport default () => <p>x</p>;\n',
+      "lib/db.ts": `${L}export const db = connect("KEEP_DB");\n`,
+      "routes/b.tsx": `import { db } from "../lib/db";\nconst isServer = typeof window === "undefined";\nconst env: any = { isServer };\nconst all = { ...Object.assign(env, { isServer: true }) };\nconsole.log(all);\nif (env.isServer) db.on("x", console.log);\nexport default () => <p>x</p>;\n`,
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_A", "KEEP_B", "KEEP_D", "KEEP_DB", "KEEP_L"]]);
+  }, 30_000);
+
   test("a side asked of an object with a type, a `!` or parentheses on it: the page builds, and is as with none; a call stays one (#690)", () => {
     type Row = [env: string, asks: string, before?: string];
     const [flat, deep, fn] = ["{ isServer }", "{ side: { isServer } }", "{ onServer: () => isServer }"];

@@ -178,7 +178,7 @@ export function habits(code: string, file: string): Problem[] {
   }
   // publish() given a path with a value in it, not its socket's key: read again, a value is another room (#520)
   for (const n of publishes)
-    for (const m of masked.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])${n.replace(/\$/g, "\\$")}\\s*(?:<[^()]*>\\s*)?\\(\\s*(["'\`])`, "g"))) {
+    for (const m of masked.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)${n.replace(/\$/g, "\\$")}\\s*(?:<[^()]*>\\s*)?\\(\\s*(["'\`])`, "g"))) {
       const q = m.index! + m[0].length - 1;
       // (the masked code has a string's quotes and a template's `${…}`, not their text)
       const text = m[1] === "`" ? /^`[^`]*?\$\{/ : /^(["'])[^"']*\1\s*\+/;
@@ -202,7 +202,7 @@ export function habits(code: string, file: string): Problem[] {
   }
   // a hook called that nothing declares (its type arguments too: `useState<number>(0)`); not a method
   // written with that name (`useState() {`, an object's or a class's)
-  for (const m of masked.matchAll(/(?<![\w$\u0080-\uffff.])([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*(?:<[^()<>]*>\s*)?\(/g)) {
+  for (const m of masked.matchAll(/(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*(?:<[^()<>]*>\s*)?\(/g)) {
     const n = m[1]!;
     if (!HABITS.has(n) || own.has(n) || seen.has(n) || method(masked, m.index! + m[0].length)) continue;
     seen.add(n);
