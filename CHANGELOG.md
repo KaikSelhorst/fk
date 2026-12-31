@@ -487,6 +487,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   or a popover open in it keeps its item too, as the list changes and as it scrolls. (#733)
 - Router: Back after a link to a `#section`, on a page reached by a link and not scrolled yet, goes
   back to its top. The page stayed at the section. (#753)
+- `modal`, `popover`, `menu`: one behind a condition on its own signal
+  (`{open.value && <dialog modal={open} leave={fade}>}`) plays its `leave` as it closes, in
+  JavaScript or in the CSS. It was gone at once, and Esc or a click outside threw. (#735)
+- `popover`, `menu`: one open in a list's row that goes turns its signal off. It opened by
+  itself once the row was back, and a menu took the focus. (#737)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
