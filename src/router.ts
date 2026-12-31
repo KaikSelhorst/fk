@@ -218,7 +218,10 @@ function browser(): RouterState {
     window.addEventListener("scroll", () => keep(s));
     // and as an entry is left, by whatever leaves it (a link, one to a #hash, the app's location.hash, back): never
     // scrolled, it was noted by none (#753). One not at its place yet, its page still loading: what it had
-    nav.addEventListener("navigate", () => (later === undefined || scrolled[here(s)] === undefined) && keep(s));
+    nav.addEventListener("navigate", (e) => {
+      back = e.navigationType === "traverse";
+      if (later === undefined || scrolled[here(s)] === undefined) keep(s);
+    });
     window.addEventListener("pagehide", () => {
       // a reload, a page from another site and back: the browser's own again, for the page it loads
       history.scrollRestoration = "auto";
@@ -233,13 +236,13 @@ function browser(): RouterState {
     // back or forward: the browser puts the page where it was at once, as a page load does, not
     // sliding it from the top as an app's `scroll-behavior: smooth` (for its anchors) would
     const root = document.documentElement.style;
-    if (!root.scrollBehavior) {
+    if (back && !root.scrollBehavior) {
       root.scrollBehavior = "auto";
       setTimeout(() => (root.scrollBehavior = ""), 300);
     }
-    // (none: an entry just made, an anchor's that the browser scrolled to, which Firefox fires popstate for)
+    // (an anchor's too, a new entry or the one it is at, followed again: the browser scrolls to it, which Firefox has done by now, #791)
     const loc = read(s);
-    const y = nav && scrolled[here(s)];
+    const y = nav && back ? scrolled[here(s)] : undefined;
     later = y === undefined ? undefined : () => window.scrollTo({ top: y, behavior: "instant" });
     afterSwap = undefined;
     s.loc.value = loc;
@@ -431,7 +434,9 @@ const drawn = () => {
  * The Navigation API, where the browser has it; each entry's scroll by its key. And by its address:
  * at some that it comes back to Firefox has no entry any more, `null`, with the key it had (#709).
  */
-let nav: { currentEntry: { key: string } | null; addEventListener(type: "navigate", f: () => void): void } | undefined;
+let nav: { currentEntry: { key: string } | null; addEventListener(type: "navigate", f: (e: { navigationType: string }) => void): void } | undefined;
+/** Whether the last navigation goes back or forward (without the Navigation API, any popstate is taken for one). */
+let back = true;
 const scrolled: Record<string, number> = {};
 const here = (s: RouterState) => nav!.currentEntry?.key ?? s.url.href;
 const keep = (s: RouterState) => (scrolled[here(s)] = scrolled[s.url.href] = scrollY);

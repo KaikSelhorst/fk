@@ -1072,8 +1072,9 @@ export const window: any = {
     get hash() {
       return entries[at]!.url.hash;
     },
+    // (the one it is at again: its entry stays)
     set hash(h: string) {
-      history.pushState(null, "", h);
+      history[new URL(h, entries[at]!.url).href === entries[at]!.url.href ? "replaceState" : "pushState"](null, "", h);
       fire(window, "popstate", { bubbles: false, cancelable: false, state: null });
     },
     assign(href: string) {

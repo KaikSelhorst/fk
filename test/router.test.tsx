@@ -368,6 +368,38 @@ describe("Router", () => {
     expect(window.scrollY).toBe(700);
   });
 
+  test("a link to the #hash the page is at, followed again once scrolled away: the browser's scroll to it is left alone; back and forward put theirs (#791)", () => {
+    mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/about" component={About} />
+      </Router>,
+    );
+    const scroll = (y: number) => (window.scrollTo(0, y), fire(window, "scroll", { bubbles: false }), (window.scrolledTo = null));
+    const style = document.documentElement.style as any;
+    navigate("/about");
+    style.scrollBehavior = "";
+    window.scrolledTo = null;
+    const seen: unknown[] = [];
+    for (let i = 0; i < 2; i++) {
+      window.location.hash = "#install";
+      // (an app's `scroll-behavior: smooth` is for these)
+      seen.push(window.scrolledTo, style.scrollBehavior || "slides");
+      scroll(3000);
+      scroll(200);
+    }
+    expect(seen).toEqual([null, "slides", null, "slides"]);
+    const entries = history.length;
+    window.location.hash = "#install";
+    expect([window.scrolledTo, history.length]).toEqual([null, entries]);
+    scroll(3000);
+    history.back();
+    expect([window.location.hash, window.scrollY, style.scrollBehavior]).toEqual(["", 0, "auto"]);
+    history.forward();
+    expect([window.location.hash, window.scrollY]).toEqual(["#install", 3000]);
+    style.scrollBehavior = "";
+  });
+
   test("back twice, the page between still loading: that entry keeps its own scroll, not that of the page on screen (#753)", async () => {
     let resolve!: (m: { default: () => any }) => void;
     const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
