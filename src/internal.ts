@@ -45,6 +45,6 @@ export { $toolbar } from "./components/toolbar";
 export { $menu } from "./components/menu";
 export { $tooltip, $shows } from "./components/tooltip";
 export { $toast } from "./components/toast";
-export { $open } from "./components/details";
+export { $details, $open } from "./components/details";
 export { $value } from "./components/shared";
 export { text as $text } from "./head";

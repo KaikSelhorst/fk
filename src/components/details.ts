@@ -1,9 +1,19 @@
 // open on a <details> (compiled, see GUIDELINES.md, "Components"): given a signal, open while it holds the
 // element's `value` (a list: has it; truthy, with none), and opened or closed by its summary, the signal
 // follows. One value for several: an accordion, one open; a list: any open. Any other value: the attribute.
-import { hydrating } from "../dom";
+import { $rest, hydrating } from "../dom";
 import { effect, untrack } from "../reactive";
 import { off, on, put, tied, type State } from "./shared";
+
+/**
+ * What a `<details {...p}>` is given (compiled), for its spread: an accordion's section that is a component. An `open`
+ * that is a signal ties it, with its `value`, and the spread has the others (#699).
+ */
+export function $details(d: HTMLDetailsElement, p: Record<string, unknown> | null | undefined) {
+  if ((untrack(() => p?.open) as { peek?: unknown } | null | undefined)?.peek === undefined) return p;
+  $open(d, () => p!.open, p!.value);
+  return $rest(p!, ["open", "value"]);
+}
 
 /** `open={signal}` on a <details> (compiled; `get` reads what is written). */
 export function $open(d: HTMLDetailsElement, get: () => unknown, value?: unknown) {

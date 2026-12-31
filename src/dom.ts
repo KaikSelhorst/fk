@@ -1217,7 +1217,7 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
  * carries none of them; the server's HTML has its roles, so the page looks right (#701).
  */
 function untied(el: Element, key: string, value: unknown) {
-  if (UI.has(key) && isSignal(typeof value === "function" ? untrack(value as () => unknown) : value))
+  if ((UI.has(key) || (key === "open" && el.localName === "details")) && isSignal(typeof value === "function" ? untrack(value as () => unknown) : value))
     console.warn(`fk: <${el.localName} ${key}> does nothing: ${key} came in an object spread on it, or through the JSX runtime. Write ${key}={…} on the element or its component, in a module built with fk's plugin (fk dev, fk build; in tests, its preload)`);
 }
 
