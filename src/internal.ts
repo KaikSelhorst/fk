@@ -27,6 +27,7 @@ export {
   $link,
   $attr,
   $property,
+  $pick,
   $on,
   $listen,
   $delegate,
