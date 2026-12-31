@@ -151,7 +151,8 @@ export default () => {
       <h2>Examples</h2>
       <h3>Messages as strings</h3>
       <p>
-        The value is whatever the toast stands for: a list of strings works too, each string its own toast.
+        The value is whatever the toast stands for: a list of strings works too. Two equal strings are one message: "Saved" said again
+        starts its time again, and the two go together. For each to have its own time and its own button, an object per message, as above.
       </p>
       <Code>{`
         const messages = signal<string[]>([]);
@@ -169,6 +170,16 @@ export default () => {
           You are offline
           <button closes={toasts} value={t}>✕</button>
         </li>
+      `}</Code>
+
+      <h3>While something goes on</h3>
+      <p>
+        One toast for both: once its <code>data-duration</code> changes, its time starts, and its new text is read out.
+      </p>
+      <Code>{`
+        {upload.value && (
+          <p toast={upload} data-duration={done.value ? 3000 : 0}>{done.value ? "Uploaded" : "Uploading…"}</p>
+        )}
       `}</Code>
 
       <h3>With an action</h3>
@@ -198,8 +209,13 @@ export default () => {
       <ul class="points">
         <li>
           Each toast is read out by a screen reader: its text goes into a live region (<code>role="status"</code>) fk puts in the page
-          once, before the first toast, as a live region must be. Its buttons' text is left out. With a modal dialog open, which makes the
-          page around it inert, the region is in the dialog.
+          once, before the first toast, as a live region must be. Its buttons are left out, and what is hidden
+          (<code>aria-hidden="true"</code>, <code>hidden</code>); an image is its <code>alt</code>. With a modal dialog open, which makes
+          the page around it inert, the region is in the dialog.
+        </li>
+        <li>
+          A toast whose text changes is read again once the text stays for a second or so: "Uploading…", then "Uploaded", not each step of
+          a percentage.
         </li>
         <li>Toasts that come together are each read, one after the other.</li>
         <li>

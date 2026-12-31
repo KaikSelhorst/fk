@@ -1278,6 +1278,75 @@ describe.skipIf(!compiled)("components in the page", () => {
     toasts.value = [];
   });
 
+  test("toast: what is read is what is seen: a title and its line are two words, an image is its alt; not its buttons, nor what is hidden (#794)", async () => {
+    const on = signal(true);
+    await page(() => (
+      <div toast={on} data-duration={0}>
+        <span aria-hidden="true">!</span>
+        <img src="/x.png" alt="Error:" />
+        <b>Upload <i>fail</i>ed</b>
+        <p>The file is<br />over 10 MB</p>
+        <p hidden>It was sent</p>
+        <button closes={on}>Close</button>
+      </div>
+    ));
+    await new Promise((r) => setTimeout(r, 130));
+    const r = document.querySelector("[role=status]")!;
+    expect(r.lastElementChild!.textContent).toBe("Error: Upload failed The file is over 10 MB");
+    // each line read alone, not with those before it
+    expect(r.getAttribute("aria-atomic")).toBe("false");
+  });
+
+  test("toast: one that changes while it is shown has its new time, and is read again, once its text stays (#793)", async () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const on = signal(true);
+    const text = signal("Sending…");
+    const ms = signal(0);
+    await page(() => <main>{on.value && <p toast={on} data-duration={ms.value}>{text.value}</p>}</main>);
+    await wait(130);
+    const lines = () => [...document.querySelector("[role=status]")!.children].map((l) => l.textContent);
+    const from = lines().length - 1;
+    const read = () => lines().slice(from);
+    expect(read()).toEqual(["Sending…"]);
+    // (its text of now, not each on the way)
+    for (const n of [1, 2, 40]) (text.value = `Sending ${n}%`), await wait(20);
+    text.value = "Sent";
+    ms.value = 1800;
+    await wait(1500);
+    expect([on.value, ...read()]).toEqual([true, "Sending…", "Sent"]);
+    await wait(500);
+    expect(on.value).toBe(false);
+  });
+
+  test("toast: two of the same value are one message: its time starts again, and they go together; fk dev says so, once (#792)", async () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const said = signal<string[]>([]);
+    // (a value that follows a prop, #640)
+    const Toast = (p: { text: string }) => <li toast={said} value={p.text} data-duration={p.text === "Copied" ? 0 : 300}>{p.text}</li>;
+    await page(() => <ul><For each={said.value} by="index">{(t) => <Toast text={t.value} />}</For></ul>);
+    said.value = ["Saved", "Copied"];
+    await wait(200);
+    expect(warn).not.toHaveBeenCalled();
+    said.value = ["Saved", "Copied", "Saved"];
+    await wait(200);
+    expect(said.value).toEqual(["Saved", "Copied", "Saved"]);
+    await wait(200);
+    expect(said.value).toEqual(["Copied"]);
+    // the app takes one out itself: the one left has the time of the last one said
+    said.value = ["Saved"];
+    await wait(200);
+    said.value = ["Saved", "Saved"];
+    await wait(20);
+    said.value = ["Saved"];
+    await wait(180);
+    expect(said.value).toEqual(["Saved"]);
+    await wait(200);
+    expect(said.value).toEqual([]);
+    expect(warn.mock.calls.map((c) => c[0])).toEqual([expect.stringContaining('two toasts of one signal have the same value ("Saved")')]);
+    warn.mockRestore();
+  });
+
   test("tooltip: made with its signal on, shown once it is in the page (#233)", async () => {
     const tip = signal(true);
     await page(() => (
