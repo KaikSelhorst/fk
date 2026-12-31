@@ -1187,7 +1187,7 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
   const el = existing ?? (svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag));
   let ref: ((el: Element) => void) | undefined;
   for (const key in props) {
-    if (key === "children") continue;
+    if (key === "children" || key === "$tie") continue;
     if (key === "ref") {
       ref = props.ref as (el: Element) => void;
       continue;
@@ -1203,13 +1203,18 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
   selectPending(el);
   if (tag === "a" && "href" in props) $link(el, 1);
   if (ref !== undefined) ref(el);
+  $ref(el, props.$tie);
   return el;
 }
 
 function setProp(el: Element, key: string, value: unknown, svg: boolean) {
-  // enter and leave are the compiler's (see $enter, $leave): here, JSX it did not compile
-  if (process.env.NODE_ENV !== "production" && (key === "enter" || key === "leave")) {
-    console.warn(`fk: <${el.localName} ${key}> went through the JSX runtime, not the compiler: its animation does not run. Build the module with fk's plugin (fk dev, fk build; in tests, its preload)`);
+  // enter and leave are the compiler's (see $enter, $leave), never attributes: noted, for the `$tie` of a component
+  // that was given them to tie them to this element (see uiRef in codegen.ts, #643)
+  if (key === "enter" || key === "leave") {
+    (el as unknown as Bag)["$$" + key] = true;
+    // (not tied: they came in an object, or in JSX the compiler did not see)
+    if (process.env.NODE_ENV !== "production")
+      queueMicrotask(() => (el as Entering & Leaving)[key === "enter" ? "$e" : "$l"] === undefined && console.warn(`fk: <${el.localName} ${key}> does not animate: ${key} came in an object spread on it, or through the JSX runtime. Write ${key} on the element or its component, in a module built with fk's plugin (fk dev, fk build; in tests, its preload)`));
     return;
   }
   // events: onClick, onInput, on:custom-event (any case: HTML reads
@@ -1917,24 +1922,27 @@ export function $leave(el: Element, fn: unknown) {
   if (typeof fn === "function" || fn === true) (el as Leaving).$l = fn as Animate | true;
 }
 
-/** The elements created in this change with `enter`, and what animates each: run once they are in the page. */
-let entering: [Element, Animate][] = [];
+/** The elements created in this change with `enter`: each animated once it is in the page. */
+let entering: Entering[] = [];
 
 /** An element written with `enter`: what animates it; a dialog's or a popover's (`$o`) plays as it opens, each time (see popup.ts). */
 type Entering = Element & { $e?: Animate; $o?: true };
 
-/** `enter` (compiled): `fn` animates `el` once it is in the page; not hydrating (the server's element is already shown). */
+/**
+ * `enter` (compiled): `fn` animates `el` once it is in the page; not hydrating (the server's element is already shown).
+ * Given twice, the last one, once: a component given `enter` ties it to its element, and may write it there too (#643).
+ */
 export function $enter(el: Element, fn: unknown) {
   if (typeof fn !== "function") return;
   (el as Entering).$e = fn as Animate;
   // one microtask for the whole change (a list's 1,000 rows), not one each
-  if (hy === null && entering.push([el, fn as Animate]) === 1) queueMicrotask(entered);
+  if (hy === null && entering.push(el) === 1) queueMicrotask(entered);
 }
 
 function entered() {
   const list = entering;
   entering = [];
-  for (const [el, fn] of list) (el as Entering).$o || fn(el, false);
+  for (const el of new Set(list)) el.$o || el.$e!(el, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -2009,8 +2017,11 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
       // the element's own children, as createElement's (the server writes them with no region markers)
       // (in the element's namespace: while wiring a template, inSVG is not its)
       if (!hasChildren) children(el, getter ? () => props.children : props.children, svg && el.localName !== "foreignObject");
-    } else setProp(el, k, getter && !((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on, any case */ ? () => props[k] : props[k], svg);
+    } else if (k !== "$tie") setProp(el, k, getter && !((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on, any case */ ? () => props[k] : props[k], svg);
   }
+  // what a component was given, tied to its element once it has all the rest (its id, its data-popover); not a
+  // `ref`, as the component may have one of its own there (see uiRef in codegen.ts, #698)
+  $ref(el, props.$tie);
 }
 
 // ---------------------------------------------------------------------------
@@ -2130,7 +2141,7 @@ function setLive(el: Element, from: Bag, svg: boolean, hasChildren: boolean): tr
       const read = () => live.get(own, k);
       let d = Object.getOwnPropertyDescriptor(own, k);
       if (d === undefined || d.get !== undefined) {
-        d = { get: k === "ref" || k === "children" ? read : () => plain(k, read()), enumerable: true };
+        d = { get: k === "ref" || k === "$tie" || k === "children" ? read : () => plain(k, read()), enumerable: true };
         if (/^on/i.test(k)) {
           // (a string, never set: said once, by setProp)
           if (process.env.NODE_ENV !== "production" && typeof untrack(read) !== "function") setProp(el, k, untrack(read), svg);
