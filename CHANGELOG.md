@@ -496,6 +496,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   and the select was blank and not sent. (#769)
 - A `<select>` with a computed `multiple` or `size`, made in the browser, has no option chosen, as the
   server's: it had its first. (#769)
+- `fk dev`: an element where HTML does not keep it, through a component (a `<Card>` that is a `<div>`, in
+  a `<p>`; a link in a link), is named on the page and in the terminal, with what to write. The page
+  loaded was dead, with an error about a proxy. In one file the build says it, as before. (#771)
 - `modal`, `popover`, `menu`: one behind a condition on its own signal
   (`{open.value && <dialog modal={open} leave={fade}>}`) plays its `leave` as it closes, in
   JavaScript or in the CSS. It was gone at once, and Esc or a click outside threw. (#735)
@@ -505,6 +508,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the focus, or with a dialog open in it, keeps its item in a list fetched again too. (#759)
 - Router: a link to a `#section` of another page goes to that page's, when the page it leaves has an
   element of the same `id` too and the next one loads something first. It stopped at the old one's place. (#766)
+- Router: a link to a `#section` of another page clicked twice, as in a double click, goes to it as with
+  one click. While that page was loading, the second click left it at its top. (#773)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 

@@ -161,6 +161,31 @@ describe("fk dev: the error overlay", () => {
     });
   }, 60000);
 
+  test("a <div> in a <p>, a link in a link, through a component: the page carries it for the overlay, each once; none for what HTML keeps (#771)", async () => {
+    const files = {
+      "lib/Card.tsx": 'export const Card = (p: { title: string }) => <div class="card">{p.title} <button>Like</button></div>;\nexport const Go = (p: { to: string }) => <a href={p.to}>go</a>;\n',
+      "routes/index.tsx": 'import { Card, Go } from "../lib/Card";\nexport default () => <main><p class="intro"><Card title="Ada" /><Card title="Bob" /></p><a href="/x"><Go to="/y" /></a></main>;\n',
+      // (rows and an open <li> in the app's own HTML; a component where it may be)
+      "routes/fine.tsx": 'import { Card, Go } from "../lib/Card";\nconst html = "<p>one<p>two<ul><li>a<li>b</ul><table><tr><td>x</table>";\nexport default () => <main><Card title="Ada" /><p><Go to="/y" /></p><div innerHTML={html} /></main>;\n',
+      "routes/raw.tsx": 'const html = "<h2>From the editor</h2>";\nexport default () => <main><p innerHTML={html} /></main>;\n',
+    };
+    await devApp(files, async (base, top) => {
+      const page = async (path: string) => sent(await (await fetch(base + path)).text());
+      const e = await page("/");
+      expect([e.kind, e.title, e.where]).toEqual(["markup", "Markup that HTML does not keep", "GET /"]);
+      const lines = e.message.split("\n");
+      expect(lines.length).toBe(3);
+      expect(lines[0]).toMatch(/^<div class="card"> in <p class="intro"> \(.*main > p > div\): HTML ends the <p> where a <div> starts: make the <p> a <div>$/);
+      expect(lines[1]).toMatch(/^<a href="\/y"> in <a href="\/x"> \(.*main > a > a\): HTML ends the outer <a> where this one starts: an <a> cannot hold another$/);
+      expect(await page("/fine")).toBe(null);
+      expect((await page("/raw")).message).toStartWith("<h2> in <p> (");
+      // the save that puts it right: the page is loaded again (it is another tree than the one its code has)
+      expect(await (await fetch(base)).text()).toContain('<script>addEventListener("fk:server",()=>{location.reload()})</script>');
+      write(top, { "routes/index.tsx": 'import { Card } from "../lib/Card";\nexport default () => <main><div class="intro"><Card title="Ada" /></div></main>;\n' });
+      await until(async () => (await page("/")) === null, "the page put right still had an error");
+      expect(await (await fetch(base)).text()).not.toContain("location.reload()})</script>");
+    });
+  });
   test("fk build: none of it in the server or the browser", async () => {
     const top = mkdtempSync(join(import.meta.dir, ".fk-overlay-"));
     try {
