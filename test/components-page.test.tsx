@@ -2,7 +2,8 @@
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
 import { document, fire, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { For, signal } from "fk";
+import { Dynamic, For, signal } from "fk";
+import { VirtualList } from "fk/virtual";
 
 const tick = () => new Promise((r) => setTimeout(r));
 /** a few turns: an exit waited for (a promise), then a dialog's close event (a task) */
@@ -2254,6 +2255,85 @@ describe.skipIf(!compiled)("components in the page", () => {
     fire($("area"), "contextmenu", { clientX: 200, clientY: 100, cancelable: true });
     await settle();
     expect([shown("cm"), $("cm").style.inset, active()]).toEqual([true, "100px auto auto 200px", "rename"]);
+  });
+
+  test("given to a component whose element has a `ref` of its own, or that gives its button a tip: tied all the same, once the element has its id and the rest (#698)", async () => {
+    const [bold, italic, more, tip, help, dialog] = [signal(false), signal(false), signal(false), signal(false), signal(false), signal(false)];
+    const view = signal("code");
+    const own: string[] = [];
+    const ref = (el: Element) => void own.push(el.id);
+    const Button = (p: any) => <button {...p} />;
+    const Chip = (p: any) => <button {...p} ref={ref} />;
+    const First = (p: any) => <button ref={ref} {...p} />;
+    const IconButton = ({ tip: text, ...p }: any) => (
+      <>
+        <Button {...p} shows={tip} />
+        <span id="tip" tooltip={tip}>{text}</span>
+      </>
+    );
+    const Panel = (p: any) => <div {...p} id={`panel-${p.value}`} />;
+    const Help = (p: any) => <div {...p} data-popover="manual" />;
+    const Box = (p: any) => <dialog {...p} ref={ref} />;
+    // each way a component gives its props on: a live spread, Dynamic, VirtualList
+    const n = signal(0);
+    const made: string[] = [];
+    const its = (el: Element) => void made.push(el.localName);
+    const ways: Record<string, (p: any) => any> = {
+      liveAfter: (p) => <button {...(n.value > -1 ? p : {})} ref={its} />,
+      liveBefore: (p) => <button ref={its} {...(n.value > -1 ? p : {})} />,
+      tagAfter: (p) => <Dynamic component="button" {...p} ref={its} />,
+      tagBefore: (p) => <Dynamic component="button" ref={its} {...p} />,
+    };
+    const lists: Record<string, (p: any) => any> = {
+      listAfter: (p) => <VirtualList each={[1]} rowHeight={10} height={10} {...p} ref={its}>{(i: any) => <i>{i}</i>}</VirtualList>,
+      listBefore: (p) => <VirtualList each={[1]} rowHeight={10} height={10} ref={its} {...p}>{(i: any) => <i>{i}</i>}</VirtualList>,
+    };
+    const pressed = signal<string[]>([]);
+    await page(() => (
+      <main>
+        <Chip id="bold" toggle={bold}>Bold</Chip>
+        <First id="italic" toggle={italic}>Italic</First>
+        <IconButton id="dots" tip="More actions" opens={more}>⋯</IconButton>
+        <div id="menu" menu={more}><button>Archive</button></div>
+        <div>
+          <Chip id="t" tab={view} value="code">Code</Chip>
+        </div>
+        <Panel tabpanel={view} value="code">…</Panel>
+        <button id="ask" opens={help}>?</button>
+        <Help id="help" popover={help}>…</Help>
+        <Box id="box" modal={dialog}>…</Box>
+        <p id="out">out</p>
+        {Object.entries(ways).map(([id, Way]) => <Way id={id} toggle={pressed} value={id}>{id}</Way>)}
+        {Object.entries(lists).map(([id, List]) => <List id={id} tabpanel={view} value={id} />)}
+      </main>
+    ));
+    expect(made).toEqual(["button", "button", "button", "button", "div", "div"]);
+    for (const id of Object.keys(ways)) await tap($(id));
+    n.value++;
+    await settle();
+    expect([pressed.value, Object.keys(ways).map((id) => $(id).getAttribute("aria-pressed"))]).toEqual([Object.keys(ways), ["true", "true", "true", "true"]]);
+    expect(Object.keys(lists).map((id) => [$(id).getAttribute("role"), $(id).hidden])).toEqual([["tabpanel", true], ["tabpanel", true]]);
+    view.value = "listAfter";
+    expect(Object.keys(lists).map((id) => $(id).hidden)).toEqual([false, true]);
+    view.value = "code";
+    // (each where it is written: the one before the spread, with no id yet)
+    expect(own).toEqual(["bold", "", "t", "box"]);
+    await tap($("bold"));
+    await tap($("italic"));
+    expect([bold.value, $("bold").getAttribute("aria-pressed"), $("bold").getAttribute("type"), italic.value]).toEqual([true, "true", "button", true]);
+    await tap($("dots"));
+    await settle();
+    expect([more.value, shown("menu"), $("dots").getAttribute("aria-describedby")]).toEqual([true, true, "tip"]);
+    await key("Escape");
+    expect([$("t").getAttribute("aria-controls"), $("panel-code").getAttribute("role")]).toEqual(["panel-code", "tabpanel"]);
+    await tap($("ask"));
+    await settle();
+    await tap($("out"));
+    await settle();
+    expect([help.value, shown("help")]).toEqual([true, true]);
+    dialog.value = true;
+    await settle();
+    expect(($("box") as any).open).toBe(true);
   });
 
   test("popover: shown again for its exit from where it was shown (its anchor), the focus not taken by an autofocus in it", async () => {

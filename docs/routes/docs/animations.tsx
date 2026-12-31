@@ -79,6 +79,11 @@ const Animations = () => (
         needs no <code>enter</code>.
       </li>
       <li>
+        <b>On a component</b> (<code>{"<Card leave={fade}>"}</code>, <code>{'<Dynamic component="p" leave>'}</code>) they are those of the
+        element it spreads its props on. Written on the element or on the component, not in an object spread on it. A component that takes
+        them out of its props (<code>{"({ leave, ...rest })"}</code>) has them for itself.
+      </li>
+      <li>
         <b>What leaves</b> is what fk removes itself: a branch of a ternary or <code>&&</code>, a list's row. Elements inside it go with it,
         without their own exits; a page change waits for none (<a href="/docs/navigation#page-transitions">page transitions</a> are the
         page's).
