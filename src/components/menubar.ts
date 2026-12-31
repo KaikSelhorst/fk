@@ -37,6 +37,9 @@ export function $menubar(bar: HTMLElement) {
     const n = all.length;
     const k = e.key;
     const t = e.target as Element;
+    // a dialog's keys, written in a menu of the bar's, are the dialog's (#718)
+    const d = t.closest("dialog");
+    if (d && bar.contains(d)) return;
     // in a menu of the bar's (its own keys taken first: a submenu's → and ←): ← → to the next item's menu
     const menu = t.closest("[role=menu]");
     const item = menu ? opened() : (t as Item);

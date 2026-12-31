@@ -1165,6 +1165,73 @@ describe.skipIf(!compiled)("components in the page", () => {
     }
   });
 
+  test("menu: a dialog written in it, beside its item: the menu stays open under it and closes with it; its keys and its buttons are the dialog's (#718)", async () => {
+    const [help, about, more, deep, bar, n] = [signal(false), signal(false), signal(false), signal(false), signal(false), signal(0)];
+    const keys: string[] = [];
+    await page(() => (
+      <main>
+        <div role="menubar"><button id="bar" opens={bar}>File</button><button id="next">Next</button>
+          <div menu={bar}><button id="rename" opens={deep}>Rename…</button><dialog id="r" modal={deep}><input id="name" onKeyDown={(e) => keys.push(e.key + e.defaultPrevented)} /></dialog></div>
+        </div>
+        <button id="help" opens={help}>Help</button>
+        <div id="m" menu={help}>
+          <button id="docs">Docs</button>
+          <button id="item" opens={about}>About</button>
+          <dialog id="d" modal={about}><h2>About</h2><button id="copy" onClick={() => n.value++}>Copy</button><button id="close" closes={about}>Close</button></dialog>
+          <button id="last">Last</button>
+          <button id="more" opens={more}>More</button>
+          <div id="sub" menu={more}><button id="in" opens={deep}>Deep</button></div>
+        </div>
+        <button id="count" onClick={() => n.value++}>Count</button>
+      </main>
+    ));
+    const now = () => [help.value, about.value, shown("m"), $("d").open, active()];
+    const open = async () => (await tap($("help")), await settle(), await tap($("item")), await settle());
+    await open();
+    expect(now()).toEqual([true, true, true, true, "copy"]);
+    // the dialog's: no items of the menu's, their clicks leave both, and the keys are not taken
+    expect(["docs", "item", "copy", "close", "last"].map((id) => $(id).getAttribute("role"))).toEqual(["menuitem", "menuitem", null, null, "menuitem"]);
+    await tap($("copy"));
+    await settle();
+    expect([n.value, ...now()]).toEqual([1, true, true, true, true, "copy"]);
+    for (const k of ["ArrowDown", "Home", "l"]) expect([k, (await key(k)).defaultPrevented, active()]).toEqual([k, false, "copy"]);
+    expect(await tab()).toBe($("close"));
+    expect(now()).toEqual([true, true, true, true, "close"]);
+    // closed, each way: the menu with it, the focus on the menu's button, the page answering
+    for (const how of ["Esc", "its button", "a click outside", "its signal"]) {
+      if (!help.value) await open();
+      if (how === "Esc") await key("Escape");
+      else if (how === "its button") await tap($("close"));
+      else if (how === "a click outside") await tap(document.body);
+      else about.value = false;
+      await settle();
+      expect([how, ...now()]).toEqual([how, false, false, false, false, "help"]);
+      const before = n.value;
+      await tap($("count"));
+      expect([how, n.value]).toEqual([how, before + 1]);
+    }
+    // the menu again, its items as before; ↓ goes past the closed dialog's buttons
+    await tap($("help"));
+    await settle();
+    await key("ArrowDown");
+    await key("ArrowDown");
+    expect(active()).toBe("last");
+    await tap($("docs"));
+    await settle();
+    expect(now().slice(0, 4)).toEqual([false, false, false, false]);
+    // in a menubar's menu: ← and → in the dialog's field are the field's
+    await tap($("bar"));
+    await settle();
+    await tap($("rename"));
+    await settle();
+    expect([bar.value, deep.value, active()]).toEqual([true, true, "name"]);
+    await key("ArrowRight");
+    expect([keys.join(), bar.value, deep.value, active()]).toEqual(["ArrowRightfalse", true, true, "name"]);
+    await key("Escape");
+    await settle();
+    expect([bar.value, deep.value, active()]).toEqual([false, false, "bar"]);
+  });
+
   test("dialogs of one signal: another opened while one's exit plays: that exit is played once, to its end (#600)", async () => {
     const which = signal<string | null>(null);
     const ends: (() => void)[] = [];
