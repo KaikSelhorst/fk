@@ -426,6 +426,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`[name]: true`) no longer leaves out what the page asks for. (#678)
 - And of one with a type, a `!` or parentheses on it: `(env as any).isServer`, `env!.side!.isServer`.
   `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
+- A name right after `...` is seen. `{ ...plans.pro }`, of an `import * as plans`, was `undefined` in
+  a built page; a `.map()` whose rows read `[...props.names]` or `{ ...item }` before their JSX did not
+  update as those changed; and `[...process.env.SECRET]` in the page's code was no build error. (#720)
 - And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
   `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
 

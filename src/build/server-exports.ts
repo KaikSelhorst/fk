@@ -155,12 +155,12 @@ export function serverExports(entries: string[], routes: string | undefined, own
       const text = m.slice(it.start, it.end);
       for (const { ns } of (s as Scan).imports) {
         if (ns === undefined || !it.refs.has(ns)) continue;
-        const uses = [...text.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])${ns.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])(?:\\s*\\??\\.\\s*([\\w$\\u0080-\\uffff]+))?`, "g"))].map((x) => x[1]);
+        const uses = [...text.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)${ns.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])(?:\\s*\\??\\.\\s*([\\w$\\u0080-\\uffff]+))?`, "g"))].map((x) => x[1]);
         const of = members.get(k) ?? new Map<string, string[] | null>();
         members.set(k, of.set(ns, uses.includes(undefined) ? null : (uses as string[])));
       }
       // (a `require` of its own is a function as any other)
-      for (const x of text.matchAll(/(?<![\w$\u0080-\uffff.])(import|require)\s*\(/g)) {
+      for (const x of text.matchAll(/(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)(import|require)\s*\(/g)) {
         GIVEN.lastIndex = it.start + x.index + x[0].length;
         const spec = GIVEN.exec(code)?.[2];
         const at = spec === undefined || (x[1] === "require" && (s as Scan).declared.has("require")) ? null : find(spec, [], true);
