@@ -182,7 +182,7 @@ export class Scanner {
   ) {
     this.codegen = new Codegen(src, module, ssr, links, base, data);
     this.codegen.propsNames = this.propsNames;
-    this.stores = storesOf(src);
+    this.codegen.stores = this.stores = storesOf(src);
     this.props = new PropsRewriter(src, skip, (from, to) => {
       // (scanned where it is written, the source ending with it)
       const { i } = this;

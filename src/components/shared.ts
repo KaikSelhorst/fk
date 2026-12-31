@@ -3,25 +3,38 @@
 import { $below, $delegate, $hear, $listenIn, $prop, type Crossing, type Root } from "../dom";
 import { BESIDE, ownsValue } from "../elements";
 import type { Signal } from "../reactive";
+import type { Slot } from "./popup";
 
 /** The signal a component is tied to: any value (which tab, which dialog), or a boolean. */
 export type State = Signal<unknown>;
 
+/**
+ * An element's `value` as it is now; `read`: read as a signal is, by an effect that follows it. One that reads its
+ * component's props (`value={p.user.id}`) follows them: live.ts, which an app with none of those does not have.
+ */
+export let now = (value: unknown, _read?: boolean): unknown => value;
+/** `fn` with the value, and again with each it comes to be: for what is kept by value (an entry of a Map), taken back by its onCleanup; and, of a popup or its button (`el`), the slot they are in (see popup.ts). */
+export let keyed = (value: unknown, fn: (value: unknown) => Slot | void, _el?: Element): void => void fn(value);
+export const follow = (a: typeof now, b: typeof keyed) => ((now = a), (keyed = b));
+
 /** Whether `s` holds the element's value (a list: has it); with none given, whether it is truthy (`modal={editing}`). */
 export const on = (s: State, value: unknown, read = true): boolean => {
   const v = read ? s.value : s.peek();
+  value = now(value, read);
   return value === undefined ? !!v : Array.isArray(v) ? v.includes(value) : v === value;
 };
 
 /** `s` holds `value` (true, with none); a list gets it added. */
 export const put = (s: State, value: unknown) => {
   const v = s.peek();
+  value = now(value);
   s.value = value === undefined ? true : Array.isArray(v) ? (v.includes(value) ? v : [...v, value]) : value;
 };
 
 /** `s` off: false for a boolean, null for any other value (a name, an item); a list loses `value`. */
 export const off = (s: State, value: unknown) => {
   const v = s.peek();
+  value = now(value);
   s.value = Array.isArray(v) ? v.filter((x) => x !== value) : value === undefined && typeof v === "boolean" ? false : null;
 };
 

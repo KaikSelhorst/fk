@@ -3,11 +3,11 @@
 // open and close it. The platform does the rest: the top layer, focus, Esc, a click outside.
 import { $exits } from "../dom";
 import { effect, onCleanup } from "../reactive";
-import { click, idOf, later, off, on, oneValue, plain, put, tied, type State } from "./shared";
+import { click, idOf, keyed, later, now, off, on, oneValue, plain, put, tied, type State } from "./shared";
 
 type Button = [HTMLButtonElement, boolean];
 /** What a signal and a value open: its element (the last made), its buttons, tied again to each element made, the one just clicked to open it, and how many of these (and context menu areas) are in the page. */
-type Slot = { el?: HTMLElement; buttons: Button[]; from?: HTMLButtonElement; n: number };
+export type Slot = { el?: HTMLElement; buttons: Button[]; from?: HTMLButtonElement; n: number };
 const targets = new WeakMap<object, Map<unknown, Slot>>();
 /**
  * The slot of a signal and a value, for as long as what asked for it is there: with none left once the
@@ -23,12 +23,18 @@ const slot = (s: State, value: unknown): Slot => {
   return t;
 };
 
-function tie(s: State, value: unknown, el: HTMLElement) {
-  const t = slot(s, value);
-  t.el = el;
-  for (const [b, opens] of t.buttons) link(b, el, opens);
-  return t;
-}
+/**
+ * `el` in the slot of its value, its buttons tied to it; `set` is told which slot (its value may come to be another:
+ * see keyed). It keeps that one: in a batch its value is ahead of the page, and the slot of it not made yet.
+ */
+const tie = (s: State, value: unknown, el: HTMLElement, set: (t: Slot) => void) =>
+  keyed(value, (v) => {
+    const t = slot(s, v);
+    set(t);
+    t.el = el;
+    for (const [b, opens] of t.buttons) link(b, el, opens);
+    return t;
+  }, el);
 
 /**
  * A button and its popup: a popover's opening one, the platform's own invoker, to show it only (no light
@@ -52,29 +58,34 @@ function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) 
   // which shows it: clicked while it is open, the signal turns off (its exit plays, #98), and the platform's
   // show is cancelled (with no exit to wait for, it is hidden by then: it would open it again); while it
   // closes, on again
-  const t = slot(s, value);
+  let t: Slot;
   click(b, (e) => {
     if (b.popoverTargetElement) return on(s, value, false) ? (e.preventDefault(), off(s, value)) : ((t.from = b), t.el?.hasAttribute("data-closing") && (opened(t.el, t), put(s, value)));
     if (opens) (t.from = b), put(s, value);
     else if (on(s, value, false)) off(s, value);
   });
   const own: Button = [b, opens];
-  t.buttons.push(own);
-  onCleanup(() => t.buttons.splice(t.buttons.indexOf(own) >>> 0, 1));
-  if (t.el !== undefined) link(b, t.el, opens);
+  keyed(value, (v) => {
+    t = slot(s, v);
+    t.buttons.push(own);
+    // (run before `t` is the next one)
+    onCleanup(() => t.buttons.splice(t.buttons.indexOf(own) >>> 0, 1));
+    if (t.el !== undefined) link(b, t.el, opens);
+    return t;
+  }, b);
 }
 
 /** `opens={signal}` (compiled): the button sets the signal to its `value` (true, with none), or toggles its popover. */
 export function $opens(b: HTMLButtonElement, s: State, value?: unknown) {
   if (tied(b, "opens")) return;
-  if (process.env.NODE_ENV !== "production") oneValue(b, "opens", s, value);
+  if (process.env.NODE_ENV !== "production") oneValue(b, "opens", s, now(value));
   button(b, s, value, true);
 }
 
 /** `closes={signal}` (compiled): the button turns the signal off (false, or null), when it holds its `value`. */
 export function $closes(b: HTMLButtonElement, s: State, value?: unknown) {
   if (tied(b, "closes")) return;
-  if (process.env.NODE_ENV !== "production") oneValue(b, "closes", s, value);
+  if (process.env.NODE_ENV !== "production") oneValue(b, "closes", s, now(value));
   button(b, s, value, false);
 }
 
@@ -201,7 +212,8 @@ const inside = (el: Element, now?: true) => {
 /** `modal={signal}` (compiled): a modal <dialog> while the signal holds its `value`; Esc, a click outside and `close()` turn it off. */
 export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   if (tied(d, "modal")) return;
-  const t = tie(s, value, d);
+  let t!: Slot;
+  tie(s, value, d, (x) => (t = x));
   // its enter plays as it opens, not once it is in the page
   (d as Moving).$o = true;
   if (!d.hasAttribute("closedby")) d.setAttribute("closedby", "any");
@@ -217,7 +229,7 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   d.addEventListener("close", () => {
     inside(d, true);
     // (gone, another dialog of its signal and value made in its place: the signal is that one's, #353)
-    if ((targets.get(s)?.get(value)?.el ?? d) === d) close();
+    if ((targets.get(s)?.get(now(value))?.el ?? d) === d) close();
     const a = document.activeElement;
     if (a && a !== document.body && !d.contains(a)) return;
     let b = backOf(d);
@@ -263,7 +275,8 @@ export function $popover(el: Moving, s: unknown, value?: unknown) {
   }
   if (tied(el, "popover")) return;
   const st = s as State;
-  const t = tie(st, value, el);
+  let t!: Slot;
+  tie(st, value, el, (x) => (t = x));
   (el as Moving).$o = true;
   // one that stays open on a click outside: data-popover="manual" (popover holds the signal)
   if (!el.hasAttribute("popover")) el.popover = el.getAttribute("data-popover") === "manual" ? "manual" : "auto";
@@ -376,8 +389,9 @@ const answer = (e: Asked) => e.defaultPrevented || e.$area?.();
  */
 export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
   if (tied(area, "contextmenu")) return;
-  if (process.env.NODE_ENV !== "production") oneValue(area, "contextmenu", s, value);
-  const t = slot(s, value);
+  if (process.env.NODE_ENV !== "production") oneValue(area, "contextmenu", s, now(value));
+  let t!: Slot;
+  keyed(value, (v) => void (t = slot(s, v)));
   // a pointer pressed in it, not yet released (its release found anywhere: it may leave the area), and
   // the menu to open once it is
   let held = false;

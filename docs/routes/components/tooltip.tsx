@@ -194,7 +194,7 @@ export default () => {
         rows={[
           [<code>tooltip</code>, "any element", "a signal", "a tip, shown while the signal holds its value (is truthy, without one)"],
           [<code>shows</code>, "any element", "a signal", "its hover and keyboard focus show the tip of the same value, which describes it. One tip may be of several: it is shown at the one hovered or focused last"],
-          [<code>value</code>, "both", "any value, read once", "which tip, of several on one signal. A field's (an input's, a select's, a textarea's, a button's with a name) stays its own: its tip has a signal to itself"],
+          [<code>value</code>, "both", "any value", "which tip, of several on one signal. A field's (an input's, a select's, a textarea's, a button's with a name) stays its own: its tip has a signal to itself"],
           [<code>data-delay</code>, "the tip", "ms (600)", "its wait on hover. On the shows element, or not a number, a build error says what to write"],
         ]}
       />

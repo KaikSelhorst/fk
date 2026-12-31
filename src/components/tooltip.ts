@@ -2,11 +2,11 @@
 // `value`; `shows` on what it describes opens it on hover (after a wait, none while another was just seen)
 // and on keyboard focus. fk gives role="tooltip", aria-describedby, Esc, and a tip the pointer can reach.
 import { effect, onCleanup } from "../reactive";
-import { idOf, later, off, on, oneValue, put, tied, type State } from "./shared";
+import { idOf, keyed, later, now, off, on, oneValue, put, tied, type State } from "./shared";
 
 type Tip = {
   el: HTMLElement;
-  /** What it is shown of (its anchor), or is about to be. */
+  /** What the pointer or the focus shows it of (its anchor), or is about to; none once it closes. */
   of?: HTMLElement;
   /** What the keyboard's focus shows it of: a pointer that leaves does not hide it. */
   held?: HTMLElement;
@@ -67,7 +67,7 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
     clearTimeout(t);
     if (!open) x.held = undefined;
     t = setTimeout(() => {
-      if (!open) on(s, value, false) && off(s, value);
+      if (!open) (x.of = undefined), on(s, value, false) && off(s, value);
       else if (!on(s, value, false)) put(s, value);
       else if (at !== x.of && el.matches(":popover-open")) {
         // seen at another: an open popover keeps its anchor (Firefox, until its layout is read without it)
@@ -81,7 +81,10 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
   };
   const x: Tip = { el, set };
   const m = tips.get(s) ?? (tips.set(s, new Map()), tips.get(s)!);
-  m.set(value, x);
+  keyed(value, (v) => {
+    m.set(v, x);
+    onCleanup(() => m.get(v) === x && m.delete(v));
+  });
   // the pointer on its way to the tip keeps it
   el.addEventListener("pointerenter", () => (clearTimeout(t), (under = [el, x])));
   el.addEventListener("pointerleave", () => left(x));
@@ -90,7 +93,7 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
   el.addEventListener("beforetoggle", (e) => {
     if ((e as ToggleEvent).newState === "open" || moves) return;
     seen = Date.now();
-    x.held = undefined;
+    x.of = x.held = undefined;
     platform = true;
     on(s, value, false) && off(s, value);
     platform = false;
@@ -111,7 +114,6 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
   onCleanup(() => {
     clearTimeout(t);
     if (under?.[1] === x) under = undefined;
-    m.get(value)?.el === el && m.delete(value);
     el.matches(":popover-open") && el.hidePopover();
   });
 }
@@ -127,21 +129,24 @@ function badDelay(el: Element) {
 /** `shows={signal}` (compiled): hovered (a mouse's, a pen's) or focused from the keyboard, shows the tip of its `value`. */
 export function $shows(b: HTMLElement, s: State, value?: unknown) {
   if (tied(b, "shows")) return;
-  if (process.env.NODE_ENV !== "production") oneValue(b, "shows", s, value);
-  const tip = () => tips.get(s)?.get(value);
+  if (process.env.NODE_ENV !== "production") oneValue(b, "shows", s, now(value));
+  const tip = () => tips.get(s)?.get(now(value));
   // the tip's id, after those the app wrote (a field's error), in place of the tip's before it
   let mine: string | undefined;
+  // the tip it showed last
+  let last: Tip | undefined;
   const describe = (x = tip()) => {
-    if (x === undefined) return;
-    const id = idOf(x.el);
+    // (none for its value of now: the one before goes)
+    if (!x && !mine) return;
+    const id = x && idOf(x.el);
     const all = (b.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((i) => i && i !== mine);
-    if (!all.includes(id)) all.push((mine = id));
+    if (id && !all.includes(id)) all.push((mine = id));
     b.setAttribute("aria-describedby", all.join(" "));
   };
   const open = (hover?: boolean) => {
     const x = tip();
     if (x === undefined) return;
-    describe(x);
+    describe((last = x));
     source = x.of = b;
     if (hover) under = [b, x];
     else x.held = b;
@@ -169,13 +174,18 @@ export function $shows(b: HTMLElement, s: State, value?: unknown) {
   });
   // (a tap too, which opens none)
   b.addEventListener("pointerdown", () => ((source = b), close()));
-  later(() => (hear(b.ownerDocument), describe()));
-  // gone while its tip is shown (or about to be): no pointerleave or blur will come, so the tip closes (#103)
-  onCleanup(() => {
-    if (source === b) source = undefined;
-    if (under?.[0] === b) under = undefined;
-    const x = tip();
-    if (x?.held === b) x.held = undefined;
-    if (x?.of === b) (x.of = x.held), x.set(!!x.held, 0);
+  keyed(value, (v) => {
+    later(() => (hear(b.ownerDocument), describe()));
+    // gone, or another item's now, while its tip is shown (or about to be): no pointerleave or blur will come, so
+    // the tip closes (#103); that of the item it was of, which may be another's by then too
+    onCleanup(() => {
+      if (source === b) source = undefined;
+      if (under?.[0] === b) under = undefined;
+      const x = last;
+      if (x?.held === b) x.held = undefined;
+      if (x?.of !== b) return;
+      x.set(!!(x.of = x.held), 0);
+      x.of || later(() => on(s, v, false) && off(s, v));
+    });
   });
 }

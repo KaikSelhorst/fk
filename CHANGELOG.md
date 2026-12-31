@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Components: a `value` that reads a prop follows it (`<button opens={edit} value={p.user.id}>`), as the
+  text beside it does: a tab, an option, a menu, a dialog given another item stands for that one from
+  then on, and the signal stays as it was. It kept the first one with no word: in a `<VirtualList>`,
+  "Edit 57" opened user 9. (#640)
 - `enter` and `leave` given to a component that spreads its props
   (`<Card leave={fade}>`), or to `<Dynamic>`, animate its element. The page was a 500
   on the server, and in a built app the browser threw. In an object spread on an element

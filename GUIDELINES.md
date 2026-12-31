@@ -200,11 +200,13 @@ not a new pattern.
    value: open while truthy). Off is `false` for a boolean, `null` for any
    other value. A signal holding a list: on while the list has the value
    (formats pressed together, toasts, sections open together), off out of
-   it. The value is read once, so it is what the element stands for (the
-   item, its id), never a position: one read from a signal is a build
-   error. An element has one, for all of its components. A field's own (an
-   `<input>`'s, a `<button name>`'s) stays the field's with what only goes
-   beside it, `shows` and `contextmenu`, as with a `combobox`.
+   it. The value is what the element stands for (the item, its id), never a
+   position. It follows its component's props: an element given another item
+   stands for that one from then on, and the signal stays as it was. One read
+   from a signal in the element itself is a build error. An element has one,
+   for all of its components. A field's own (an `<input>`'s, a
+   `<button name>`'s) stays the field's with what only goes beside it,
+   `shows` and `contextmenu`, as with a `combobox`.
 5. **Styled by the state HTML and ARIA already have.** `[open]`,
    `:popover-open`, `[aria-selected="true"]`, `[aria-pressed="true"]`,
    `[aria-checked="true"]`, `[hidden]`; `data-closing` while an exit plays (its animations waited

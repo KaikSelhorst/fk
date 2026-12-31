@@ -161,3 +161,14 @@ export function Tabs() {
     </main>
   );
 }
+
+const Row = (p: { user: { id: number }; open: any; view: any }) => (
+  <li>
+    <button id="b" opens={p.open} value={p.user.id}>{p.user.id}</button>
+    <div id="m" popover={p.open} value={p.user.id}>{p.user.id}</div>
+    <button id="t" tab={p.view} value={p.user.id}>{p.user.id}</button>
+    <div id="p" tabpanel={p.view} value={p.user.id}>{p.user.id}</div>
+  </li>
+);
+/** A row given another item once it is on the page (#640). */
+export const Follows = (p: { user: any; open: any; view: any }) => <ul><Row user={p.user.value} open={p.open} view={p.view} /></ul>;

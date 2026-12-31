@@ -249,7 +249,7 @@ export default () => {
         rows={[
           [<code>listbox</code>, "any element", "a signal", "a list to choose from: the signal is the chosen option's value"],
           [<code>option</code>, "any element", "a signal", "an option, chosen while the signal holds its value"],
-          [<code>value</code>, "an option", "any value, read once", "what it stands for, compared with ===: its id, or the item itself while it is the same object (a load makes new ones)"],
+          [<code>value</code>, "an option", "any value", "what it stands for, compared with ===: its id, or the item itself while it is the same object (a load makes new ones)"],
           [<code>aria-disabled</code>, "an option", <code>"true"</code>, "left out of the keys and the clicks"],
           [<code>aria-orientation</code>, "the list", <code>"horizontal"</code>, "← → instead of ↑ ↓"],
         ]}
