@@ -2,7 +2,7 @@
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
 import { document, fire, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { Dynamic, For, signal } from "fk";
+import { Dynamic, For, onCleanup, onMount, render, signal } from "fk";
 import { VirtualList } from "fk/virtual";
 
 const tick = () => new Promise((r) => setTimeout(r));
@@ -1954,9 +1954,58 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(await at("a")).toEqual(["a", false, "a", false, true, true]);
     expect(await at("plain")).toEqual(["plain", true, null, true, false, true]);
     expect(await at("own")).toEqual(["own", false, null, false, false, true]);
-    // stopped on its way by an element's own listener: the platform's menu, none of fk's
+    // stopped before it comes to an area, by an element's own listener: the platform's menu, none of fk's
     $("plain").addEventListener("contextmenu", (e: Event) => e.stopPropagation());
     expect(await at("plain")).toEqual(["plain", false, null, false, false, false]);
+  });
+
+  test("context menu: a handler that stops the event, wherever it is, leaves the area its menu; with preventDefault() beside it, none (#608)", async () => {
+    const folder = signal(false), file = signal<string | null>(null);
+    const got: string[] = [];
+    const stop = (e: Event) => (e.stopPropagation(), got.push((e.currentTarget as Element).id));
+    // (a library's, not fk's: on the element itself)
+    const own = (el: HTMLElement) => el.addEventListener("contextmenu", stop);
+    const both = (e: Event) => (e.stopPropagation(), e.preventDefault());
+    const Shadow = (p: { mode: "open" | "closed" }) => {
+      let host!: HTMLElement;
+      onMount(() => {
+        const root = host.attachShadow({ mode: p.mode });
+        onCleanup(render(() => <p contextmenu={file} value={p.mode} onContextMenu={stop}>in the root</p>, root as unknown as Element));
+        (host as any).inner = root.firstChild;
+      });
+      return <div id={p.mode} ref={(el) => (host = el)} />;
+    };
+    await page(() => (
+      <main id="up">
+        <div id="area" contextmenu={folder}>
+          <div id="a" contextmenu={file} value="a" onContextMenu={stop}>a.txt</div>
+          <div id="b" contextmenu={file} value="b" ref={own}>b.txt</div>
+          <div id="c" contextmenu={file} value="c" onContextMenu={both}>c.txt</div>
+          <p id="in" onContextMenu={stop}>in the area</p>
+          <p id="both" onContextMenu={both}>its own menu</p>
+        </div>
+        <section id="s" ref={own}><p id="d" contextmenu={file} value="d">in a section that stops it</p></section>
+        <Shadow mode="open" /><Shadow mode="closed" />
+        <div id="cm" menu={folder}><button>New folder</button></div>
+        {["a", "b", "c", "d", "open", "closed"].map((v) => <div id={"m-" + v} menu={file} value={v}><button>Rename</button></div>)}
+      </main>
+    ));
+    const at = async (id: string, el = $(id)) => {
+      got.length = 0;
+      const e = fire(el, "contextmenu", { clientX: 40, clientY: 30, cancelable: true, composed: true });
+      await settle();
+      const now = [id, folder.value, file.value, [...document.querySelectorAll("[role=menu]")].filter((m: any) => shown(m.id)).map((m) => m.id).join(), e.defaultPrevented, got.length];
+      await key("Escape");
+      await settle();
+      return now;
+    };
+    expect(await at("a")).toEqual(["a", false, "a", "m-a", true, 1]);
+    expect(await at("b")).toEqual(["b", false, "b", "m-b", true, 1]);
+    expect(await at("c")).toEqual(["c", false, null, "", true, 0]);
+    expect(await at("in")).toEqual(["in", true, null, "cm", true, 1]);
+    expect(await at("both")).toEqual(["both", false, null, "", true, 0]);
+    expect(await at("d")).toEqual(["d", false, "d", "m-d", true, 1]);
+    for (const mode of ["open", "closed"]) expect(await at(mode, $(mode).inner)).toEqual([mode, false, mode, "m-" + mode, true, 1]);
   });
 
   test("context menu: taller than the window it scrolls; under a CSS zoom it is where the pointer is; opened by its button, nothing of it is left (#652)", async () => {

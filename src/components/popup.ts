@@ -310,6 +310,8 @@ const reset = (e: Event) => {
 /**
  * A `contextmenu` event, with what the innermost area it came to does of it. Done from the window, the last it comes to:
  * after the app's own handlers, delegated from the document. One that calls preventDefault() has a menu of its own (#608).
+ * One that stops the event keeps it from the window: done as soon as it has returned (a microtask, which the browser
+ * runs before the next listener).
  */
 type Asked = Event & { $area?: () => void };
 const answer = (e: Asked) => e.defaultPrevented || e.$area?.();
@@ -340,6 +342,13 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
   });
   area.addEventListener("contextmenu", (e: MouseEvent & Asked) => {
     if (t.el === undefined || e.$area) return;
+    // (stopped already by another listener of the element, or on its way up)
+    const stopped = () => e.cancelBubble && queueMicrotask(() => answer(e));
+    for (const k of ["stopPropagation", "stopImmediatePropagation"] as const) {
+      const stop = e[k];
+      e[k] = () => (stop.call(e), stopped());
+    }
+    stopped();
     // (the same function: there once, whatever the areas)
     area.ownerDocument.defaultView?.addEventListener("contextmenu", answer);
     // from the keyboard, no pointer: under the focused element's corner
