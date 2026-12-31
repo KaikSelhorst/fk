@@ -1,4 +1,4 @@
-import { container, document, fire, history, window } from "./dom-shim";
+import { container, document, fire, history, lost, window } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, For, lazy, onCleanup, render, signal, Suspense, type Children } from "fk";
 import { href, Navigate, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
@@ -243,6 +243,46 @@ describe("Router", () => {
     expect(html(root)).toBe("<p>home</p>");
     history.forward();
     expect(html(root)).toBe("<p>about</p>");
+  });
+
+  test("an entry that the browser has lost, whose `currentEntry` is null: its page shows, scrolled as it was, and the links work (#709)", () => {
+    const root = mount(
+      <Router>
+        <Route path="/" component={() => <a href="/about">home</a>} />
+        <Route path="/about" component={() => <a href="/list">about</a>} />
+        <Route path="/list" component={() => <a href="/">list</a>} />
+      </Router>,
+    );
+    const scroll = (y: number) => (window.scrollTo(0, y), fire(window, "scroll", { bubbles: false }));
+    const now = () => [window.location.pathname, root.textContent, window.scrollY];
+    const link = () => fire(root.querySelector("a"), "click", { button: 0 });
+    const lose = () => lost.add(window.navigation.currentEntry.key);
+    try {
+      scroll(300);
+      link();
+      scroll(500);
+      lose();
+      link();
+      scroll(700);
+      lose();
+      expect(window.navigation.currentEntry).toBe(null);
+      history.back();
+      expect(now()).toEqual(["/about", "about", 500]);
+      history.back();
+      expect(now()).toEqual(["/", "home", 300]);
+      history.forward();
+      expect(now()).toEqual(["/about", "about", 500]);
+      history.forward();
+      expect(now()).toEqual(["/list", "list", 700]);
+      // scrolled there, and left by a link: kept too
+      scroll(800);
+      link();
+      expect(now()).toEqual(["/", "home", 0]);
+      history.back();
+      expect(now()).toEqual(["/list", "list", 800]);
+    } finally {
+      lost.clear();
+    }
   });
 
   test("back and forward put each entry's scroll back once its page is drawn, not over the page still showing (#133)", async () => {

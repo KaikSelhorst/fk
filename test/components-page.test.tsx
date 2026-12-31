@@ -1,6 +1,6 @@
 // The components in the page, as a user goes through them: taps, keys, the focus, popovers and dialogs
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
-import { document, fire, key, rightClick, tab, tap, window } from "./dom-shim";
+import { document, fire, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { For, signal } from "fk";
 
@@ -287,6 +287,145 @@ describe.skipIf(!compiled)("components in the page", () => {
       await settle();
       expect([renaming.value, $("d").open, active()]).toEqual([false, false, "m"]);
     }
+  });
+
+  for (const how of ["moveBefore", "insertBefore, where a browser has no moveBefore"])
+    test(`a list's rows in another order, a row's dialog, menu or field in use: it stays so, with ${how} (#602)`, async () => {
+      const proto = Object.getPrototypeOf(Object.getPrototypeOf($("body") ?? document.createElement("p")));
+      const { moveBefore } = proto;
+      const moves = how === "moveBefore";
+      if (!moves) delete proto.moveBefore;
+      try {
+        for (const kind of ["dialog", "menu", "field"]) {
+          const on = signal<number | null>(null);
+          const rows = signal([1, 2, 3]);
+          await page(() => (
+            <ul>
+              {rows.value.map((r) => (
+                <>
+                  <li>
+                    <button opens={on} value={r}>Edit</button>
+                    {kind === "dialog" ? <dialog id={`x${r}`} modal={on} value={r}><input id={`i${r}`} /></dialog> : kind === "menu" ? <div id={`x${r}`} menu={on} value={r}><button id={`i${r}`}>Rename</button></div> : <input id={`i${r}`} />}
+                  </li>
+                  <li class="more">{r}</li>
+                </>
+              ))}
+            </ul>
+          ));
+          if (kind !== "field") on.value = 1;
+          await settle();
+          $("i1").focus();
+          for (const next of [[3, 2, 1], [1, 3, 2], [2, 3, 1]]) {
+            rows.value = next;
+            await settle();
+            expect([...host.querySelectorAll(".more")].map((l: any) => Number(l.textContent))).toEqual(next);
+          }
+          const open = kind === "dialog" ? $("x1").matches(":modal") : kind === "menu" ? shown("x1") : true;
+          // (out of the page and back: what the browser does is no worse than before)
+          expect([kind, on.value, moves ? open : true, moves ? active() : "i1"]).toEqual([kind, kind === "field" ? null : 1, true, "i1"]);
+          stop!();
+          host.remove();
+        }
+      } finally {
+        if (!moves) proto.moveBefore = moveBefore;
+      }
+    });
+
+  for (const browser of ["Chrome", "Firefox"])
+    test(`a list's row that moves with the focus in it does not take the page to it, in ${browser}; its style is as it was after (#602)`, async () => {
+      const proto = Object.getPrototypeOf(document.createElement("p"));
+      const { scrollIntoViewIfNeeded } = proto;
+      if (browser === "Firefox") delete proto.scrollIntoViewIfNeeded;
+      try {
+        const rows = signal([1, 2, 3, 4]);
+        let fail = false;
+        const Row = (p: { r: number }) => {
+          if (fail && p.r === 9) throw new Error("row 9");
+          return <li><button id={`b${p.r}`} style={p.r === 2 ? "scale: 1.1; transition: scale 1s" : undefined}>{p.r}</button></li>;
+        };
+        await page(() => <ul>{rows.value.map((r) => <Row r={r} />)}</ul>);
+        const own = $("b2").style.cssText;
+        scrolledTo.length = 0;
+        for (const id of [1, 2])
+          for (const next of [[4, 3, 2, 1], [1, 2, 3, 4], [2, 1, 4, 3, 5], [5, 1, 6, 2]]) {
+            $(`b${id}`).focus();
+            rows.value = next;
+            // (put back at once, not a frame later)
+            expect([id, next, $("b1").style.cssText, $("b2").style.cssText]).toEqual([id, next, "", own]);
+            await settle();
+            expect([id, next, active(), scrolledTo.length]).toEqual([id, next, `b${id}`, 0]);
+          }
+        // a row that throws in the same change
+        rows.value = [1, 2, 3];
+        $("b1").focus();
+        fail = true;
+        expect(() => (rows.value = [9, 2, 3, 1])).toThrow("row 9");
+        expect($("b1")?.style.cssText ?? "").toBe("");
+      } finally {
+        proto.scrollIntoViewIfNeeded = scrollIntoViewIfNeeded;
+      }
+    });
+
+  test("a list's row that moves with the focus in the shadow root of a web component of it: the page stays there too (#602)", async () => {
+    const rows = signal([1, 2, 3, 4]);
+    // two deep, as a component in a component's
+    const like = (host: any) => {
+      const inner = document.createElement("div") as any;
+      host.attachShadow({ mode: "open" }).append(inner);
+      const button = document.createElement("button") as any;
+      inner.attachShadow({ mode: "open" }).append(button);
+      host.button = button;
+    };
+    await page(() => <ul>{rows.value.map((r) => <li><div id={`h${r}`} ref={like} /></li>)}</ul>);
+    const { button } = $("h1") as any;
+    button.focus();
+    scrolledTo.length = 0;
+    for (const next of [[4, 3, 2, 1], [1, 2, 3, 4], [5, 1, 6, 2]]) {
+      rows.value = next;
+      expect([next, button.style.cssText, $("h1").style.cssText]).toEqual([next, "", ""]);
+      await settle();
+      expect([next, button.getRootNode().activeElement === button, scrolledTo.length]).toEqual([next, true, 0]);
+    }
+  });
+
+  test("a list in a row made as the one with the focus moves: the layout is asked for once all the rows are there (#602)", async () => {
+    const rows = signal([1, 2, 3]);
+    const seen: [number, boolean][] = [];
+    const Row = (p: { r: number }) => {
+      if (p.r > 3) seen.push([p.r, parseFloat($("b1").style.scale) > 1e3]);
+      return <li><button id={`b${p.r}`}>{p.r}</button><For each={rows.value.slice(0, 2)}>{(i) => <b>{i}</b>}</For></li>;
+    };
+    await page(() => <ul>{rows.value.map((r) => <Row r={r} />)}</ul>);
+    $("b1").focus();
+    rows.value = [2, 3, 8, 9, 1];
+    expect([seen, $("b1").style.cssText, active()]).toEqual([[[9, true], [8, true]], "", "b1"]);
+  });
+
+  test("a list's row that something else took out of the page, or put elsewhere, then moved: put back, and the list goes on (#602)", async () => {
+    const rows = signal<string[]>([]);
+    const lists: Record<string, () => any> = {
+      elements: () => <ul id="list">{rows.value.map((r) => <li>{r}</li>)}</ul>,
+      texts: () => <ul id="list">{rows.value.map((r) => r)}</ul>,
+      For: () => <ul id="list"><For each={rows.value}>{(r) => <li>{r}</li>}</For></ul>,
+    };
+    for (const [kind, made] of Object.entries(lists))
+      for (const how of ["removed", "in a <font>, translated", "elsewhere"]) {
+        rows.value = ["a", "b", "c"];
+        await page(() => <main>{made()}<p id="other" /></main>);
+        const list = $("list");
+        const first = [...list.childNodes].find((n: any) => n.textContent === "a") as any;
+        // what the translation leaves in its place
+        const font = document.createElement("font") as any;
+        if (how === "in a <font>, translated") list.insertBefore(font, first);
+        how === "elsewhere" ? $("other").appendChild(first) : list.removeChild(first);
+        const read = () => [...list.childNodes].filter((n) => n !== font).map((n: any) => (n.nodeType === 8 ? "" : n.textContent)).join("");
+        for (const [next, text] of [[["b", "c", "a"], "bca"], [["b", "c", "a", "d"], "bcad"], [["c", "a", "d"], "cad"]] as const) {
+          rows.value = [...next];
+          expect([kind, how, read()]).toEqual([kind, how, text]);
+        }
+        stop!();
+        host.remove();
+      }
   });
 
   test("a menu with two buttons: closed, the focus goes back to the one that opened it (#605)", async () => {

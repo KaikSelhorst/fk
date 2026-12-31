@@ -1112,6 +1112,80 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
     expect(all.filter((_, i) => !b.marks.includes(`KEEP_M${i}_`) || !b.marks.includes(`KEEP_P${i}_`))).toEqual([]);
   }, 30_000);
 
+  test("a side asked two keys down, by a key as a text or by one that is a function; not in an object that the app changes (#678)", () => {
+    type Row = [env: string, asks?: string, before?: string];
+    const [E, N] = ["env.isServer", "env.side.isServer"];
+    const nested = "{ side: { isServer } }";
+    const gone: Row[] = [
+      [nested, N], ["Object.freeze({ side: { isServer: isServer }, n: 1 })", N], ["{ a: { side: { isServer } } }", "env.a?.side.isServer"], [nested, 'env["side"]["isServer"]'], ["{ isServer }", 'env?.["isServer"]'],
+      ["{ onServer: () => isServer }", "env.onServer()"], ["{ onServer() { return isServer; } }", "env.onServer()"], ["{ side: { onServer: function () { return isServer; } } }", "env.side.onServer()"], ["{ get isServer(): boolean { return isServer; } }"],
+      ["{ isServer } satisfies Record<string, boolean>"], ["{ isServer } as { isServer: boolean }"], ["({ isServer }) as Env"], ["Object.freeze<Env>({ isServer })"], ["{ side: { isServer } as Record<string, boolean> } satisfies Env", N], ["{ ...rest, isServer }"], ["{ ...{ isServer }, n: 1 }"],
+      // what only reads it, or changes another part of it
+      [nested, "took", "const { isServer: took } = env.side;"], [nested, N, "console.log(env.side.isServer, JSON.stringify(env));"], ["{ side: { isServer }, n: { m: 1 } }", N, "((x: any) => { x.m = 2; })(env.n);"],
+    ];
+    const set = "const set = (x: any) => { x.isServer = true; };\n";
+    const stay: Row[] = [
+      ["{ isServer, [String(\"isServer\")]: true }"], ['{ isServer, "isServer"() { return 1; } }'], ["{ isServer, async *isServer() {} }"], ["{ async onServer() { return isServer; } }", "env.onServer()"], ["{ onServer() { return isServer; } }", "env.onServer"], ["{ side: { isServer }, side: rest }", N], ["{ side: { isServer }, ...rest }", N], ["{ isServer } && (rest as Env)"],
+      ...["env.side.isServer = true;", "env.side = { isServer: true };", 'env["side"].isServer = true;', "const it = env.side;\nit.isServer = true;", "const { side } = env;\nside.isServer = true;", "const copy = { ...env };\ncopy.side.isServer = true;", "Object.assign(env.side, { isServer: true });", `${set}set(env.side);`, "const set = (x: any) => { x.side.isServer = true; };\nset(env);", "for (const v of Object.values<any>(env)) v.isServer = true;"].map((before): Row => [nested, N, before]),
+      ["{ side: { isServer, go() { this.isServer = true; } } }", N, "env.side.go();"], ["{ side: { isServer }, go() { this.side.isServer = true; } }", N, "env.go();"], ["{ side }", "side.isServer", "env.side.isServer = true;"],
+    ];
+    const all = [...gone, ...stay];
+    const files: Record<string, string> = { "lib/track.ts": "export const track = (...a: any[]) => void ((globalThis as any).seen ??= []).push(a);\n" };
+    all.forEach(([env, asks = E, before = ""], i) => {
+      // (each has names of its own: a key is watched by its name, in the whole app)
+      const own = (text: string) => text.replace(/\b(isServer|onServer|rest|side)\b/g, `$1${i}`);
+      const has = own(`type Env = object;\nconst isServer = typeof window === "undefined";\nconst rest = JSON.parse('{"a":true}');\n${env === "{ side }" ? "const side: any = { isServer };\nexport { side };\n" : ""}export const env: any = ${env};\n`);
+      files[`lib/env${i}.ts`] = has;
+      for (const at of ["M", "P"]) {
+        files[`lib/db_${at}${i}.ts`] = `${L}export const db = connect("SECRET_${at}${i}_");\n`;
+        files[`routes/${at}${i}.tsx`] = `${at === "M" ? `import { env${env === "{ side }" ? own(", side") : ""} } from "../lib/env${i}";\n` : has.replace(/export \{.*\n|export /g, "")}import { db } from "../lib/db_${at}${i}";\nimport { track } from "../lib/track";\n${own(`${before}\nif (${asks})`)} db.on("x", track);\nelse track("KEEP_${at}${i}_");\nexport const load = () => db.posts().length;\nexport default () => <p>x</p>;\n`;
+      }
+    });
+    const b = built(files);
+    const sent = (at: string) => all.filter((_, i) => b.marks.includes(`SECRET_${at}${i}_`));
+    expect([b.err, sent("M"), sent("P")]).toEqual(["", stay, stay]);
+    expect(b.marks.filter((k) => k.startsWith("KEEP_")).length).toBe(2 * all.length);
+  }, 30_000);
+
+  test("a side asked of an object with a type, a `!` or parentheses on it: the page builds, and is as with none; a call stays one (#690)", () => {
+    type Row = [env: string, asks: string, before?: string];
+    const [flat, deep, fn] = ["{ isServer }", "{ side: { isServer } }", "{ onServer: () => isServer }"];
+    const gone: Row[] = [
+      [flat, "(env as any).isServer"], [flat, "env!.isServer"], [flat, "(env).isServer"], [flat, "(env satisfies object).isServer"], [flat, "((env as any)).isServer"], [flat, "((env as unknown) as Record<string, boolean>)?.isServer"], [flat, '(env as any)["isServer"]'], [flat, "((env as any).isServer as boolean)"], [flat, "!!(env as { isServer: boolean; n?: [string, any] }).isServer!"],
+      [deep, "(env as any).side.isServer"], [deep, "(env.side as any).isServer"], [deep, "((env as any).side as any).isServer"], [deep, "env!.side!.isServer"], [deep, "(env).side.isServer"], [deep, '(env as any)["side"]!.isServer'],
+      [fn, "(env as any).onServer()"], [fn, "(env.onServer as any)()"], [fn, "env!.onServer!()"], ["() => isServer", "(env as any)()"], ["isServer", "(env as boolean)"], ["isServer", "env!"],
+      // (of a .ts module only)
+      [flat, "(<any>env).isServer"], [deep, "(<any>env.side).isServer"], ["isServer", "(<boolean>env)"],
+    ];
+    const pick = "const pick = (x: any): any => ({ isServer: !!x });";
+    const stay: Row[] = [
+      // a call, however far its name is; and what is not read: it builds
+      [flat, "pick(env).isServer", pick], [flat, `pick /* ${"far ".repeat(20)}*/ (env).isServer`, pick], [flat, "of(env).isServer", pick.replace("pick", "of")], [flat, "pick!(env).isServer", pick],
+      [flat, "(env as any || pick).isServer", pick], [flat, "(env as { isServer: boolean; f(x: any): any }).isServer"], [fn, "env.onServer?.()"],
+      [flat, "(env as any).isServer", "(env as any).isServer = true;"], [deep, "env.side.isServer", "(env!.side as any).isServer = true;"],
+    ];
+    const all = [...gone, ...stay];
+    const files: Record<string, string> = { "lib/track.ts": "export const track = (...a: any[]) => void ((globalThis as any).seen ??= []).push(a);\n" };
+    const asked: string[] = [];
+    all.forEach(([env, asks, before = ""], i) => {
+      const own = (text: string) => text.replace(/\b(isServer|onServer|side)\b/g, `$1${i}`);
+      files[`lib/env${i}.ts`] = own(`const isServer = typeof window === "undefined";\nexport const env = ${env};\n`);
+      for (const at of asks.includes("(<") ? ["T"] : ["T", "P"]) {
+        const k = `${at}${i}_`;
+        asked.push(k);
+        const code = (up: string) => `import { env } from "${up}/env${i}";\nimport { db } from "${up}/db_${k}";\nimport { track } from "${up}/track";\n${own(`${before}\nif (${asks})`)} db.on("x", track);\nelse track("KEEP_${k}");\n${own(`track(${asks});`)}\n`;
+        files[`lib/db_${k}.ts`] = `${L}export const db = connect("SECRET_${k}");\n`;
+        if (at === "T") files[`lib/m${i}.ts`] = `${code(".")}export const count = () => db.posts().length;\nexport const title = "KEEP_T${i}";\n`;
+        files[`routes/${k}.tsx`] = at === "T" ? `import { count, title } from "../lib/m${i}";\nexport const load = () => count();\nexport default () => <p>{title}</p>;\n` : `${code("../lib")}export const load = () => db.posts().length;\nexport default () => <p>x</p>;\n`;
+      }
+    });
+    const b = built(files);
+    const isSent = (k: string) => +k.slice(1, -1) >= gone.length;
+    expect([b.err, asked.filter((k) => b.marks.includes(`SECRET_${k}`) !== isSent(k)).map((k) => [k, all[+k.slice(1, -1)]])]).toEqual(["", []]);
+    // (one that is sent only may ask in the page: the others have its answer)
+    expect(asked.filter((k) => !b.marks.includes(`KEEP_${k}`))).toEqual([]);
+  }, 30_000);
+
   test("a name is read as the side's only where it is that one: not a parameter, a key, or one that is written to (#585)", () => {
     const b = built({
       "lib/side.ts": 'export const isServer = typeof window === "undefined";\n',
@@ -1388,11 +1462,13 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
       `if (globalThis.window) start("p"); else db.on("x");`, `globalThis.window && start("p");\n  !globalThis.window && db.on("x");`,
     ].map(inside);
     away.push(`const env = { isServer: ${Q}, n: 1 };\n${inside(`const { isServer, n } = env;\n  start(n);\n  ${IF}`)}`, `const env = { server: ${Q}, n: 1 };\nconst { server: isServer, n } = env;\nstart(n);\n${IF}`, `const { isServer } = { isServer: ${Q} };\n${IF}`, `let isServer = ${Q};\n${inside(IF)}`, `const isServer = "mine";\n${inside(`const isServer = ${Q};\n  ${IF}`)}\nstart(isServer);`);
+    // (by an object in another)
+    away.push(...[`const { isServer, n } = env.side;\n  start(n);\n  ${IF}`, 'if (env["side"].isServer) db.on("x"); else start("p");'].map((body) => `const env = { side: { isServer: ${Q}, n: 1 } };\n${inside(body)}`));
     // what cannot be told is as it was
     const stays = [
       ...["isServer = true;", "[isServer] = [true];", "({ isServer } = { isServer: true });", "for (isServer of [true]) start(1);", "(() => { isServer = true; })();"].map((w) => inside(`let isServer = ${Q};\n  ${w}\n  ${IF}`)),
       ...["isServer = true;", "[isServer] = [true];", "for (isServer of [true]) start(1);"].map((w) => `let isServer = ${Q};\n${w}\n${inside(IF)}`),
-      `const env = { isServer: ${Q} };\nenv.isServer = true;\nconst { isServer } = env;\n${inside(IF)}`, inside('const w = globalThis.window;\n  if (w === globalThis.window) db.on(1);\n  start(typeof w, (globalThis.window || 1) === w, globalThis.window?.k);'), 'function setup(globalThis) {\n  if (!globalThis.window) db.on("x"); else start("p");\n}\nsetup({});', 'function setup(window) {\n  const isServer = typeof window === "undefined";\n  if (isServer) db.on("x"); else start("p");\n}\nsetup();',
+      `const env = { isServer: ${Q} };\nenv.isServer = true;\nconst { isServer } = env;\n${inside(IF)}`, `const env = { side: { isServer: ${Q} } };\nenv.side.isServer = true;\n${inside(`const { isServer } = env.side;\n  ${IF}`)}`, inside('const w = globalThis.window;\n  if (w === globalThis.window) db.on(1);\n  start(typeof w, (globalThis.window || 1) === w, globalThis.window?.k);'), 'function setup(globalThis) {\n  if (!globalThis.window) db.on("x"); else start("p");\n}\nsetup({});', 'function setup(window) {\n  const isServer = typeof window === "undefined";\n  if (isServer) db.on("x"); else start("p");\n}\nsetup();',
     ];
     for (const [rows, names] of [[away, false], [stays, true]] as const)
       for (const on of rows) {
