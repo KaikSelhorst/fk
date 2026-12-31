@@ -554,6 +554,34 @@ describe("Router", () => {
     document.body.removeChild(root as never);
   });
 
+  test("a link to a lazy route's #hash clicked twice as it loads: its target all the same, one history entry (#773)", async () => {
+    let resolve!: (m: { default: () => any }) => void;
+    const Guide = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
+    const Install = () => <a href="/guide#install">install</a>;
+    const root = mount(
+      <Router>
+        <Route path="/" component={Install} />
+        <Route path="/guide" component={Guide} />
+      </Router>,
+    );
+    document.body.appendChild(root as never);
+    // (left to the browser: it scrolls to the target if the page has it, and fires popstate, as Chrome and Firefox do)
+    const click = () => {
+      const left = !fire(root.querySelector("a"), "click", { button: 0 }).defaultPrevented;
+      if (left) fire(window, "popstate", { bubbles: false });
+      return left;
+    };
+    const entries = history.length;
+    expect([click(), click()]).toEqual([false, false]);
+    expect([window.location.pathname + window.location.hash, history.length]).toEqual(["/guide#install", entries + 1]);
+    resolve({ default: () => <><h2 id="install">guide</h2><Install /></> });
+    await new Promise((r) => setTimeout(r, 0));
+    expect((window.scrolledTo as any)?.textContent).toBe("guide");
+    // the page on screen: the browser's, as before
+    expect(click()).toBe(true);
+    document.body.removeChild(root as never);
+  });
+
   test("a navigation to a lazy route's #hash: its target scrolled to once the page shows, not left at the top (#72)", async () => {
     let resolve!: (m: { default: () => any }) => void;
     const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
