@@ -9,9 +9,10 @@
 //   one that came in: scrolling by one row changes one row, none is created.
 // - The rows are in the document in the list's order (what Tab, a screen
 //   reader and a copy follow, #638): the one that changes ends is moved.
-// - The row with the focus keeps its item out of the window too, one more row
-//   made meanwhile: a key pressed after a scroll acts on what the reader
-//   focused, not on the item that took its place (#639).
+// - The row with the focus, or with something open in it (a dialog, a popover),
+//   keeps its item, out of the window too, one more row made meanwhile: a key
+//   pressed after a scroll (#639), or after an item came in above (#733), acts on
+//   what the reader focused, not on the item that took its place.
 // - Rows have one height, `rowHeight` (px). `height` sets the viewport's
 //   height; without it the element's own (from CSS) is measured.
 // - `item` and `index` are signals: a row of the pool shows another item as
@@ -49,8 +50,17 @@ const OWN = new Set(["each", "rowHeight", "height", "overscan", "class", "style"
 /** The tallest the scroller's content is made, in px: under every engine's limit (see above). */
 const MAX = 15_000_000;
 
-/** A row of the pool: its element, once made. */
-type Row = { el?: Element };
+/** A row of the pool: its element, once made, and the item it shows. */
+type Row = { el?: Element; item?: unknown };
+/** What is open in a row (in `:is()`, a browser that does not know one leaves it out). */
+const OPEN = ":is(:popover-open,dialog[open])";
+
+/** Where `item`, which was at `i`, is now: the nearest one (as near, the one below: more came in above), or -1. */
+function whereIs(list: readonly unknown[], item: unknown, i: number) {
+  const before = list.lastIndexOf(item, i);
+  const after = list.indexOf(item, i);
+  return after < 0 || (before >= 0 && i - before < after - i) ? before : after;
+}
 
 /** A scrolling list that renders only the rows in view (and `overscan` around them), from a pool of rows. */
 export function VirtualList<T>(props: VirtualListProps<T>): Element {
@@ -80,22 +90,38 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   const pool = memo<Map<Row, number>>((rows = new Map()) => {
     const s = start.value;
     const n = size.value;
-    const count = total.value;
+    const l = list();
+    const count = l.length;
     // (which may be in a shadow root; not asked as the list is made)
     const a = typeof document !== "undefined" && rows.size > 0 ? ((outer.getRootNode() as Document).activeElement as HTMLElement | null) : null;
     focused = a != null && a !== outer && outer.contains(a) ? a : null;
+    const busy: Element[] = rows.size > 0 && typeof document !== "undefined" ? [...outer.querySelectorAll(OPEN)] : [];
+    if (focused !== null) busy.push(focused);
+    // those rows, by index: each where its item is now; then, one whose item is gone, where it was (a list fetched
+    // again: another object, the same place), if there is such a place, or it goes
+    const held = new Map<number, Row>();
+    const gone = new Map<Row, number>();
+    if (busy.length > 0) {
+      for (const [r, i] of rows)
+        if (busy.some((e) => r.el?.contains(e))) {
+          const to = whereIs(l, r.item, i);
+          to < 0 || held.has(to) ? gone.set(r, i) : held.set(to, r);
+          rows.delete(r);
+        }
+      for (const [r, i] of gone) i < count && !held.has(i) && held.set(i, r);
+    }
+    // the others (scrolling, nearly always all of them): each where it is, if that is in the window and free
     const kept: Row[] = [];
     const free: Row[] = [];
-    const next = new Map<Row, number>();
-    let held: Row | undefined;
     for (const [r, i] of rows)
-      if (i >= s && i < s + n) kept[i - s] = r;
-      else if (focused !== null && i < count && r.el?.contains(focused)) held = r;
+      if (i >= s && i < s + n && !(held.size > 0 && held.has(i))) kept[i - s] = r;
       else free.push(r);
-    const at = held !== undefined ? rows.get(held)! : 0;
-    if (held !== undefined && at < s) next.set(held, at);
-    for (let i = 0, f = 0; i < n; i++) next.set(kept[i] ?? free[f++] ?? {}, s + i);
-    if (held !== undefined && at >= s) next.set(held, at);
+    const next = new Map<Row, number>();
+    const put = (r: Row, i: number) => ((r.item = l[i]), next.set(r, i));
+    const out = held.size > 0 ? [...held].filter(([i]) => i < s || i >= s + n).sort((a, b) => a[0] - b[0]) : [];
+    for (const [i, r] of out) i < s && put(r, i);
+    for (let i = s, f = 0; i < s + n; i++) put(kept[i - s] ?? held.get(i) ?? free[f++] ?? {}, i);
+    for (const [i, r] of out) i >= s && put(r, i);
     return next;
   });
 

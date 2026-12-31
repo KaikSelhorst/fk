@@ -431,6 +431,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   update as those changed; and `[...process.env.SECRET]` in the page's code was no build error. (#720)
 - And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
   `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
+- `VirtualList`: the row with the focus keeps its item as the list changes: one added or removed
+  above it put the focus, what was typed and an open dialog on another item. A row with a dialog
+  or a popover open in it keeps its item too, as the list changes and as it scrolls. (#733)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
