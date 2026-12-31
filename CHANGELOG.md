@@ -147,6 +147,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that fails with nothing to wait for gives the page its status. A fallback that
   fails shows the `ErrorBoundary` around it. +92 B gzip in an app with a
   `<Suspense>` that hydrates. (#437)
+- `menu`: items that come after it opens, or are made again while it is open, take the focus: the
+  first, or the one in the place of the item that had it. It was lost, and no key worked. (#648)
 - Hydration: an `ErrorBoundary` whose content fails (on the server too, or in the
   browser only) shows its fallback alone; what the content had taken over stayed
   beside it, and in production the content's click could run from the fallback's
@@ -205,6 +207,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   after a write it showed the property's own when both were the same at first. (#400)
 - `fk check`: an import `fk/router` or `fk/routes` does not have is said with that
   name, not with a path in fk's source (`src/public/router.ts`).
+- `contextmenu`: of areas one in another, the innermost one's menu opens, not the outer
+  one's; an `onContextMenu` that calls `preventDefault()` keeps the menu closed. (#608)
+- `contextmenu`: a menu taller than the window scrolls, one open as the window changes size
+  stays in it, and under a CSS `zoom` it opens where the pointer is. (#652)
 - Sessions: with a store, a server function that returns right after
   `session().set()` or `update()` sends its cookie; it answered 500, and no one
   could sign in. (#481)
@@ -485,6 +491,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   or a popover open in it keeps its item too, as the list changes and as it scrolls. (#733)
 - Router: Back after a link to a `#section`, on a page reached by a link and not scrolled yet, goes
   back to its top. The page stayed at the section. (#753)
+- `modal`, `popover`, `menu`: one behind a condition on its own signal
+  (`{open.value && <dialog modal={open} leave={fade}>}`) plays its `leave` as it closes, in
+  JavaScript or in the CSS. It was gone at once, and Esc or a click outside threw. (#735)
+- `popover`, `menu`: one open in a list's row that goes turns its signal off. It opened by
+  itself once the row was back, and a menu took the focus. (#737)
+- `VirtualList` takes `by`, the key of an item, as `<For>` does (`by={(user) => user.id}`): the row with
+  the focus, or with a dialog open in it, keeps its item in a list fetched again too. (#759)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 

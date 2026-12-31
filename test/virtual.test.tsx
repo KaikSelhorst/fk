@@ -1,6 +1,6 @@
 import { container, document, fire } from "./dom-shim";
 import { afterEach, describe, expect, test } from "bun:test";
-import { render, signal, store } from "fk";
+import { batch, render, signal, store } from "fk";
 import { VirtualList } from "fk/virtual";
 
 let unmount: (() => void) | null = null;
@@ -253,21 +253,27 @@ describe("VirtualList", () => {
     expect((document as any).activeElement === document.body).toBe(true);
   });
 
-  for (const kind of ["an array", "a store"])
-    test(`the row with the focus keeps its item as the list changes above it: added, removed, sorted, out of view too, in ${kind} (#733)`, () => {
+  // (the last two by the item's key: other objects each time, and the same ones given the others' values)
+  for (const kind of ["an array", "a store", "an array fetched again, by id", "a store written over, by id"])
+    test(`the row with the focus keeps its item as the list changes above it: added, removed, sorted, out of view too, in ${kind} (#733, #759)`, () => {
       type U = { id: number };
       const users: U[] = Array.from({ length: 200 }, (_, id) => ({ id }));
       const list = signal<readonly U[]>(users);
       const state = store({ users: users.map((u) => ({ ...u })) });
       const change = (f: (l: U[]) => void) => {
         if (kind === "a store") return f(state.users);
-        const l = [...list.value];
+        const l = kind.startsWith("a store") ? state.users.map((u) => ({ id: u.id })) : [...list.value];
         f(l);
-        list.value = l;
+        if (kind.startsWith("a store"))
+          batch(() => {
+            l.forEach((u, i) => (i < state.users.length ? (state.users[i]!.id = u.id) : state.users.push(u)));
+            state.users.length = l.length;
+          });
+        else list.value = kind === "an array" ? l : l.map((u) => ({ ...u }));
       };
       const seen: number[] = [];
       const root = mountInPage(() => (
-        <VirtualList each={kind === "a store" ? state.users : list} rowHeight={10} height={100} overscan={2}>
+        <VirtualList each={kind.startsWith("a store") ? state.users : list} by={kind.endsWith("by id") ? (u: U) => u.id : undefined} rowHeight={10} height={100} overscan={2}>
           {(item: any, index: any) => (
             <p>
               <button onClick={() => seen.push(item.value.id)}>{() => item.value.id}</button>
@@ -349,6 +355,38 @@ describe("VirtualList", () => {
       unmount!();
       unmount = null;
     }
+  });
+
+  test("by: a dialog open in a row, what was typed in it, stay its item's in a list fetched again; no attribute; its item gone, the row stays (#759)", () => {
+    type U = { id: number; name: string };
+    const fetched = (ids: number[]): U[] => ids.map((id) => ({ id, name: `User ${id}` }));
+    const ids = Array.from({ length: 200 }, (_, i) => i);
+    const users = signal(fetched(ids));
+    const root = mountInPage(() => (
+      <VirtualList each={users} by={(u) => u.id} rowHeight={10} height={100} overscan={2}>
+        {(user) => (
+          <dialog>
+            <b>{() => user.value.name}</b>
+            <input />
+          </dialog>
+        )}
+      </VirtualList>
+    ));
+    expect(parts(root).scroller.getAttribute("by")).toBe(null);
+    const dialog = parts(root).rows[3].firstChild;
+    dialog.show();
+    const field = dialog.querySelector("input");
+    field.value = "vip";
+    const at = () => [parts(root).rows.findIndex((r) => r.contains(dialog)), dialog.querySelector("b").textContent, field.value];
+    users.value = fetched([1000, ...ids]);
+    expect(at()).toEqual([4, "User 3", "vip"]);
+    users.value = fetched(ids.slice(2));
+    expect(at()).toEqual([1, "User 3", "vip"]);
+    // the same list, its user renamed
+    users.value = users.value.map((u) => ({ ...u, name: u.name + "!" }));
+    expect(at()).toEqual([1, "User 3!", "vip"]);
+    users.value = fetched(ids.slice(4));
+    expect(at()).toEqual([1, "User 5", "vip"]);
   });
 
   test("the row with the focus, its item gone from the list or another object: it stays in its place; of equal items, the nearest is its (#733)", () => {
