@@ -340,6 +340,60 @@ describe("Router", () => {
     expect(history.scrollRestoration).toBe("manual");
   });
 
+  test("back to an entry never scrolled, left for a #hash of its page: its top, not the section the browser scrolled to (#753)", async () => {
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/about" component={About} />
+      </Router>,
+    );
+    const scroll = (y: number) => (window.scrollTo(0, y), fire(window, "scroll", { bubbles: false }));
+    scroll(300);
+    navigate("/about");
+    // (a link to it, or the app: the browser goes there itself)
+    window.location.hash = "#install";
+    scroll(3000);
+    history.back();
+    expect([window.location.hash, html(root), window.scrollY]).toEqual(["", "<p>about</p>", 0]);
+    history.forward();
+    expect([window.location.hash, window.scrollY]).toEqual(["#install", 3000]);
+    history.back();
+    // left by back, never scrolled: forward to it is at its top too, whatever the page before was scrolled to since
+    history.back();
+    expect([html(root), window.scrollY]).toEqual(["<p>home</p>", 300]);
+    scroll(700);
+    history.forward();
+    expect([html(root), window.scrollY]).toEqual(["<p>about</p>", 0]);
+    history.back();
+    expect(window.scrollY).toBe(700);
+  });
+
+  test("back twice, the page between still loading: that entry keeps its own scroll, not that of the page on screen (#753)", async () => {
+    let resolve!: (m: { default: () => any }) => void;
+    const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/page" component={Page} />
+        <Route path="/about" component={About} />
+      </Router>,
+    );
+    const scroll = (y: number) => (window.scrollTo(0, y), fire(window, "scroll", { bubbles: false }));
+    navigate("/page");
+    scroll(900);
+    navigate("/about");
+    scroll(200);
+    history.back();
+    // (/page has not loaded: /about on screen, at 200)
+    history.back();
+    expect(html(root)).toBe("<p>home</p>");
+    resolve({ default: () => <p>page</p> });
+    await new Promise((r) => setTimeout(r, 0));
+    history.forward();
+    await new Promise((r) => setTimeout(r, 0));
+    expect([html(root), window.scrollY]).toEqual(["<p>page</p>", 900]);
+  });
+
   test("back puts the page where it was at once: an app's smooth scrolling is held while the browser restores it", async () => {
     mount(
       <Router>

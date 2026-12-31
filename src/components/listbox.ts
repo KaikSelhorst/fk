@@ -89,7 +89,11 @@ export function $listbox(box: HTMLElement, s: State) {
   // its options made first: the chosen one pointed at now (made later, each points itself)
   const chosen = l.options.get(s.peek());
   if (chosen !== undefined) box.setAttribute("aria-activedescendant", idOf(chosen));
-  const pop = () => box.closest<HTMLElement>("[popover]");
+  // the popover it is in; in a dialog, that is what it is in, whatever popover the dialog is written in (#734)
+  const pop = () => {
+    const p = box.closest<HTMLElement>("[popover],dialog");
+    return p?.hasAttribute("popover") ? p : null;
+  };
   l.pick = (o) => {
     if (disabled(o)) return;
     s.value = o.$v;

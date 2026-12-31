@@ -21,6 +21,8 @@ let seen = 0;
 let esc: (() => void) | undefined;
 /** Whether the reader's last act was a pointer's: a focus that comes of it (a tap's on a field, on its label, one the app gives) shows no tip. An element: the one it gave the focus to, as the window was left for another, which gives it back. */
 let pointed: boolean | Element = false;
+/** What the pointer is at, a tip or what shows it, and that tip. */
+let under: [HTMLElement, Tip] | undefined;
 /** The documents listened to for it, and for Esc. */
 const heard = new WeakSet<Document>();
 function hear(d: Document) {
@@ -34,10 +36,19 @@ function hear(d: Document) {
     // anywhere, hides the tip seen (a hint's own Esc, where hint is unknown)
     if (e.key === "Escape") esc?.();
   }, true);
+  // a list in another order takes its row from under the pointer: no browser sends it a pointerleave, only a
+  // pointerover to what is there now (#732). In a closed shadow root, all that is seen of here is its host
+  d.addEventListener("pointerover", (e) => {
+    if (under === undefined) return;
+    const p = e.composedPath();
+    const [b, x] = under;
+    p.includes(b) || p.includes(x.el) || p[0] === (b.getRootNode() as ShadowRoot).host || left(x);
+  }, true);
 }
 
 /** The pointer leaves a tip, or what it is of: it hides, or goes back to what has the focus. */
 function left(x: Tip) {
+  if (under?.[1] === x) under = undefined;
   if (x.held) x.of = x.held;
   x.set(!!x.held, 100);
 }
@@ -72,7 +83,7 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
   const m = tips.get(s) ?? (tips.set(s, new Map()), tips.get(s)!);
   m.set(value, x);
   // the pointer on its way to the tip keeps it
-  el.addEventListener("pointerenter", () => clearTimeout(t));
+  el.addEventListener("pointerenter", () => (clearTimeout(t), (under = [el, x])));
   el.addEventListener("pointerleave", () => left(x));
   // closed by the platform (a hint's Esc, another hint shown): the signal follows, the effect leaves it be
   let platform = false;
@@ -99,6 +110,7 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
   });
   onCleanup(() => {
     clearTimeout(t);
+    if (under?.[1] === x) under = undefined;
     m.get(value)?.el === el && m.delete(value);
     el.matches(":popover-open") && el.hidePopover();
   });
@@ -131,7 +143,8 @@ export function $shows(b: HTMLElement, s: State, value?: unknown) {
     if (x === undefined) return;
     describe(x);
     source = x.of = b;
-    if (!hover) x.held = b;
+    if (hover) under = [b, x];
+    else x.held = b;
     // its wait on hover: data-delay in ms (600), under 2³¹ (a timer past it, Infinity's too, fires at once)
     const ms = +(x.el.getAttribute("data-delay") ?? 600);
     const ok = ms >= 0 && ms < 2 ** 31;
@@ -160,6 +173,7 @@ export function $shows(b: HTMLElement, s: State, value?: unknown) {
   // gone while its tip is shown (or about to be): no pointerleave or blur will come, so the tip closes (#103)
   onCleanup(() => {
     if (source === b) source = undefined;
+    if (under?.[0] === b) under = undefined;
     const x = tip();
     if (x?.held === b) x.held = undefined;
     if (x?.of === b) (x.of = x.held), x.set(!!x.held, 0);
