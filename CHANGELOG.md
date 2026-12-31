@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `menu`: in a shadow root (a web component made with fk), ↓ ↑ and → go through its items; they
+  stayed on the first one. The focus goes back as a `modal` or a menu closes there too. (#628)
+- `contextmenu`: in another document, a window's or an iframe's that a `<Portal>` goes to, a right
+  click opens the menu, on that window's screen. Nothing opened, not even the browser's own. (#704)
+
 ## [0.58.0] - 2026-12-31
 
 186 issues (#400–#803), most of them in three places. What is for the server stays
