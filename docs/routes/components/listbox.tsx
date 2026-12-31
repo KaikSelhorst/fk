@@ -92,10 +92,11 @@ export default () => {
       </p>
       <Demo state={`fruit.value = ${JSON.stringify(fruit.value)} · picking.value = ${picking.value}`}>
         <div ref={(el) => (demo = el)}>
-          <button class="select-button" opens={picking}>
+          <span id="fruit-label">Fruit</span>{" "}
+          <button id="fruit" class="select-button" opens={picking} aria-labelledby="fruit-label fruit">
             {nameOf(fruit.value)}
           </button>
-          <ul class="listbox select-list" popover={picking} listbox={fruit} aria-label="Fruit">
+          <ul class="listbox select-list" popover={picking} listbox={fruit} aria-labelledby="fruit-label">
             {FRUITS.map((f) => (
               <li option={fruit} value={f.id} aria-disabled={f.out ? "true" : undefined}>
                 {f.name}
@@ -114,10 +115,11 @@ export default () => {
           const picking = signal(false);
           return (
             <>
-              <button class="select-button" opens={picking}>
+              <span id="fruit-label">Fruit</span>
+              <button id="fruit" class="select-button" opens={picking} aria-labelledby="fruit-label fruit">
                 {FRUITS.find((f) => f.id === fruit.value)?.name ?? "Pick a fruit"}
               </button>
-              <ul class="listbox select-list" popover={picking} listbox={fruit} aria-label="Fruit">
+              <ul class="listbox select-list" popover={picking} listbox={fruit} aria-labelledby="fruit-label">
                 {FRUITS.map((f) => (
                   <li option={fruit} value={f.id} aria-disabled={f.out ? "true" : undefined}>{f.name}</li>
                 ))}
@@ -202,6 +204,7 @@ export default () => {
           [["a–z"], "the next option that starts with what was typed (letters half a second apart, at most); one letter again goes through those it starts"],
           [["Enter", "Space"], "chooses, and closes its popover"],
           [["Esc"], "closes its popover (the browser's)"],
+          [["Tab"], "closes its popover, and goes on from its button to the next field"],
         ]}
       />
 
@@ -214,6 +217,11 @@ export default () => {
         </li>
         <li>
           Name the list: <code>aria-label</code>, or <code>aria-labelledby</code> pointing at its label.
+        </li>
+        <li>
+          Name a select's button by its label and itself, <code>aria-labelledby="fruit-label fruit"</code>: "Fruit, Apple". A{" "}
+          <code>{"<label>"}</code> or an <code>aria-label</code> alone would take the place of what is chosen, as a button has no value to
+          say beside its name. The ids are the page's: another select has its own.
         </li>
         <li>The chosen option is scrolled into view as the keys move.</li>
       </ul>
@@ -241,7 +249,7 @@ export default () => {
         rows={[
           [<code>listbox</code>, "any element", "a signal", "a list to choose from: the signal is the chosen option's value"],
           [<code>option</code>, "any element", "a signal", "an option, chosen while the signal holds its value"],
-          [<code>value</code>, "an option", "any value, read once", "what it stands for: the item, its id"],
+          [<code>value</code>, "an option", "any value, read once", "what it stands for, compared with ===: its id, or the item itself while it is the same object (a load makes new ones)"],
           [<code>aria-disabled</code>, "an option", <code>"true"</code>, "left out of the keys and the clicks"],
           [<code>aria-orientation</code>, "the list", <code>"horizontal"</code>, "← → instead of ↑ ↓"],
         ]}

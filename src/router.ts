@@ -28,8 +28,10 @@
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
 import { FkElement, Fragment, resolve, useLinks, type AnyComponent } from "./dom";
+import { turned } from "./flow";
 import { shared } from "./resource";
 import { effect, memo, onCleanup, runWithContext, runWithOwner, signal, tell, untrack, readContext, type ContextKey, type Owner, type ReadonlySignal, type Signal } from "./reactive";
+import { decodedHash } from "./elements";
 
 declare const process: { env: { NODE_ENV?: string; FK_BROWSER?: string } };
 
@@ -651,16 +653,6 @@ export function parse(path: string): Segment[] {
   return out;
 }
 
-/** A URL's hash as an element's id: decoded ("#a%20b" is "a b"); malformed ("#100%"), as written. */
-function decodedHash(hash: string): string {
-  const id = hash.slice(1);
-  try {
-    return decodeURIComponent(id);
-  } catch {
-    return id;
-  }
-}
-
 /** The pathname's segments, decoded ("a%20b" is "a b"). */
 export function segments(pathname: string): string[] {
   const out: string[] = [];
@@ -894,26 +886,34 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
   // what read the match before it was there (a header above the Router) reads this one now
   s.made.value++;
   // the routes render inside the state's context: their hooks find it
-  return runWithContext(RouterContext, s, () => resolve(level(match, 0)));
+  return runWithContext(RouterContext, s, () => resolve(level(match, 0, [])));
 }
 
 /**
  * What shows at depth `i`: the route there, kept while it is the same
- * route, with the next depth as its `children`.
+ * route, with the next depth as its `children`. `shown`: the route last shown
+ * at each depth (a layout makes its next one again as its region runs);
+ * `other`: this one goes in the place of another's.
  */
-function level(match: ReadonlySignal<Match | null>, i: number): Level {
+function level(match: ReadonlySignal<Match | null>, i: number, shown: (RouteDef | undefined)[], other = false): Level {
   const route = memo(() => match.value?.branch.routes[i]);
   const show: Level = () => {
     const r = route.value;
+    // (the same route shown again, by a branch around it, is no other page)
+    const turn = other || (shown.length > i && shown[i] !== r);
+    if (shown[i] !== r) shown.length = i;
+    shown[i] = r;
     // (the boundaries around: another page here takes their fallback away)
     tell(shared);
-    if (r === undefined) return null;
-    if (r.component === undefined) return level(match, i + 1);
+    // (none: an empty list, which no branch of the app gives too)
+    if (r === undefined) return turn ? (turned.to = []) : null;
+    if (r.component === undefined) return level(match, i + 1, shown, turn);
     let next: Level | undefined;
     const c = r.component;
     // made again when what first showed it is gone (an ErrorBoundary reset
     // around a layout's children: its memo went with it)
-    return untrack(() => new FkElement(c, { get children() { return next !== undefined && !next.gone() ? next : (next = level(match, i + 1)); } }));
+    const page = untrack(() => new FkElement(c, { get children() { return next !== undefined && !next.gone() ? next : (next = level(match, i + 1, shown)); } }));
+    return turn ? (turned.to = page) : page;
   };
   show.gone = () => (route as unknown as Owner).disposed;
   return show;

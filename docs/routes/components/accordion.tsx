@@ -219,7 +219,7 @@ export default () => {
         head={["Attribute", "On", "Takes", "Does"]}
         rows={[
           [<code>open</code>, <code>{"<details>"}</code>, "a signal, or HTML's value", "open while the signal holds its value (a list: has it)"],
-          [<code>value</code>, <code>{"<details>"}</code>, "any value, read once", "which section"],
+          [<code>value</code>, <code>{"<details>"}</code>, "any value, read once", "which section, compared with ==="],
         ]}
       />
       <Cost bytes="399" />

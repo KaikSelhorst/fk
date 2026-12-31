@@ -22,9 +22,9 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   if (tied(el, "menu")) return;
   if (!el.hasAttribute("role")) el.setAttribute("role", "menu");
   $popover(el, s, value);
-  // its own items, not a menu's in it: each given its role and out of the Tab order (one added while it
+  // its own items, not a menu's or a dialog's in it: each given its role and out of the Tab order (one added while it
   // is open too); the keys move through those not disabled
-  const own = () => [...el.querySelectorAll<HTMLElement>("button,a[href],[role^=menuitem]")].filter((i) => i.closest("[role=menu]") === el);
+  const own = () => [...el.querySelectorAll<HTMLElement>("button,a[href],[role^=menuitem]")].filter((i) => i.closest("[role=menu],dialog") === el);
   // which of them send a form (see unsent): one in this menu, or in the menu it is a submenu of (once it is in it)
   const forms = () => {
     let top: Element = el;
@@ -71,6 +71,9 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   });
   el.addEventListener("keydown", (e) => {
     const k = e.key;
+    // a dialog's keys, written in it, are the dialog's (#718)
+    const d = (e.target as Element).closest("dialog");
+    if (d && el.contains(d)) return;
     // Tab, from it or a submenu: every menu it is in closes
     if (k === "Tab") return on(s, value, false) && off(s, value);
     // a submenu's keys are its own
@@ -134,7 +137,15 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   // submenu; a disabled one is not chosen, #104)
   click(el, (e) => {
     const item = (e.target as Element).closest("[role^=menuitem]");
-    if (item && el.contains(item) && !subOf(item) && item.getAttribute("role") !== "menuitemcheckbox" && item.getAttribute("aria-disabled") !== "true" && on(s, value, false))
-      off(s, value);
+    if (!item || !el.contains(item) || subOf(item) || item.getAttribute("role") === "menuitemcheckbox" || item.getAttribute("aria-disabled") === "true") return;
+    const close = () => on(s, value, false) && off(s, value);
+    // a dialog written in it, that this item opened: hidden with the menu, it would be open unseen. The menu
+    // stays under it, and closes once it has (#718)
+    const wait = () => {
+      const d = el.querySelector("dialog:modal");
+      d ? d.addEventListener("close", close, { once: true }) : close();
+    };
+    // (one behind a condition was made just now, and is shown in a microtask: see $modal)
+    el.querySelector("dialog:not(:modal)") ? queueMicrotask(wait) : wait();
   });
 }

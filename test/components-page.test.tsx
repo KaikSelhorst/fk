@@ -1,8 +1,8 @@
 // The components in the page, as a user goes through them: taps, keys, the focus, popovers and dialogs
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
-import { document, fire, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
+import { document, fire, history, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { Dynamic, For, signal } from "fk";
+import { Dynamic, For, signal, type Signal } from "fk";
 import { VirtualList } from "fk/virtual";
 
 const tick = () => new Promise((r) => setTimeout(r));
@@ -577,6 +577,33 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([prefs.value, $("d").open]).toEqual([false, false]);
   });
 
+  test("dialog: its heading names it each time it opens, one made again too; the name the app gave it is kept (#612)", async () => {
+    const person = signal<{ name: string } | null>(null), own = signal(false), label = signal(false);
+    await page(() => (
+      <main>
+        <dialog id="d" modal={person}>{person.value && <><h2>{person.value.name}</h2><button>Close</button></>}</dialog>
+        <h2 id="mine">Mine</h2>
+        <dialog id="o" modal={own} aria-labelledby="mine">{own.value && <h2>Its own</h2>}</dialog>
+        <dialog id="l" modal={label} aria-label="Named">{label.value && <h2>Heading</h2>}</dialog>
+      </main>
+    ));
+    const name = (id: string) => document.getElementById($(id).getAttribute("aria-labelledby"))?.textContent ?? null;
+    for (const who of ["Ada", "Grace", "Ada"]) {
+      person.value = { name: who };
+      await settle();
+      expect([who, $("d").open, name("d")]).toEqual([who, true, who]);
+      person.value = null;
+      await settle();
+    }
+    for (const n of [1, 2]) {
+      own.value = label.value = true;
+      await settle();
+      expect([n, name("o"), $("l").getAttribute("aria-labelledby")]).toEqual([n, "Mine", null]);
+      own.value = label.value = false;
+      await settle();
+    }
+  });
+
   test("dialog: a file input's cancel in it (its picker dismissed) closes only the picker; Esc still closes the dialog (#604)", async () => {
     for (const closedby of ["any", "none"] as const) {
       const open = signal(false);
@@ -652,8 +679,11 @@ describe.skipIf(!compiled)("components in the page", () => {
     await key("Home");
     await key("ArrowRight");
     expect(active()).toBe("bold");
+    // a field keeps its arrows (the caret): past it, and Tab goes to it
     await key("ArrowRight");
-    // a field keeps its arrows (the caret)
+    expect(active()).toBe("italic");
+    await key("ArrowLeft");
+    expect(await tab()).toBe($("size"));
     await key("ArrowRight");
     expect(active()).toBe("size");
     expect(await tab()).toBe($("after"));
@@ -667,8 +697,85 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(undone.value).toBe(true);
     $("before").focus();
     expect(await tab()).toBe($("bold"));
+    expect(await tab()).toBe($("size"));
     expect(await tab()).toBe($("after"));
-    expect(await tab(true)).toBe($("bold"));
+  });
+
+  test("toolbar: a select or a text field in it is a stop of its own, first, between or last; every control is reached both ways (#716)", async () => {
+    await page(() => (
+      <main>
+        <button id="before">before</button>
+        <div role="toolbar"><button id="bold">B</button><select id="font"><option>Sans</option></select><button id="italic">I</button></div>
+        <button id="between">between</button>
+        <div role="toolbar"><input id="find" type="search" /><button id="next">Next</button><input id="all" type="checkbox" /><button id="close">Close</button><textarea id="note" /></div>
+        <button id="after">after</button>
+      </main>
+    ));
+    const walk = async (from: string, back: boolean) => {
+      $(from).focus();
+      const ids: string[] = [];
+      while (ids.length < 12 && !["before", "after"].includes(ids.at(-1)!)) ids.push(((await tab(back)) as any).id);
+      return ids.join(" ");
+    };
+    expect(await walk("before", false)).toBe("bold font between find next note after");
+    // the last control focused is the toolbar's stop, whatever fields the focus went through since
+    $("bold").focus();
+    await key("ArrowRight");
+    expect(active()).toBe("italic");
+    $("next").focus();
+    await key("ArrowRight");
+    expect(active()).toBe("all");
+    await key("End");
+    expect(active()).toBe("close");
+    expect(await walk("before", false)).toBe("font italic between find close note after");
+    expect(await walk("after", true)).toBe("note close find between italic font before");
+  });
+
+  test("toolbar, menubar: a dialog's controls in one are the dialog's, a popover's in a menubar the popover's (#717)", async () => {
+    const [link, about, tip] = [signal(false), signal(false), signal(false)];
+    await page(() => (
+      <main>
+        <div role="toolbar">
+          <button id="bold">B</button>
+          <button id="link" opens={link}>Link…</button>
+          <dialog id="d" modal={link}><input id="url" /><button id="cancel" closes={link}>Cancel</button><button id="insert" closes={link}>Insert</button></dialog>
+          <button id="undo">Undo</button>
+        </div>
+        <div role="menubar">
+          <button id="file">File</button>
+          <button id="open" opens={about}>About</button>
+          <dialog modal={about}><button id="ok" closes={about}>OK</button><button id="copy">Copy</button></dialog>
+          <button id="what" opens={tip}>What</button>
+          <div popover={tip}><button id="more">More</button></div>
+          <button id="help">Help</button>
+        </div>
+      </main>
+    ));
+    $("link").focus();
+    await key("Enter");
+    await settle();
+    expect(active()).toBe("url");
+    expect(await tab()).toBe($("cancel"));
+    // the arrows are not the toolbar's there
+    await key("ArrowRight");
+    expect(active()).toBe("cancel");
+    expect(await tab()).toBe($("insert"));
+    await key("Escape");
+    await settle();
+    expect(active()).toBe("link");
+    await key("ArrowRight");
+    expect(active()).toBe("undo");
+    expect(["file", "open", "ok", "copy", "what", "more", "help"].filter((id) => $(id).getAttribute("role") === "menuitem")).toEqual(["file", "open", "what", "help"]);
+    $("open").focus();
+    await key("Enter");
+    await settle();
+    expect(active()).toBe("ok");
+    expect(await tab()).toBe($("copy"));
+    await key("Escape");
+    await settle();
+    await key("ArrowRight");
+    await key("ArrowRight");
+    expect(active()).toBe("help");
   });
 
   test("a select: its button opens the list, focused; ↑ ↓ and letters move the choice; Enter chooses, closes, the focus back", async () => {
@@ -771,6 +878,128 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(act.value).toBe("c");
   });
 
+  test("listbox: a select in a <label> with its button: a click in the list does not click the button too; a combobox's gives the focus to its input (#694)", async () => {
+    const [picking, size, food, other] = [signal(false), signal("s"), signal("fig"), signal("s")];
+    let clicks = 0;
+    await page(() => (
+      <main>
+        <label>
+          Size <button id="pick" opens={picking} onClick={() => clicks++}>{size.value}</button>
+          <ul id="list" popover={picking} listbox={size}>
+            <li id="head" role="presentation">Sizes</li>
+            <li id="small" option={size} value="s">Small</li>
+            <li id="large" option={size} value="l">Large</li>
+            <li id="none" option={size} value="n" aria-disabled="true">None</li>
+            <li option={size} value="a"><a id="link" href="#about">About</a></li>
+          </ul>
+        </label>
+        <label>
+          Food <input combobox={food} />
+          <ul listbox={food}>
+            <li id="kiwi" option={food} value="kiwi">Kiwi</li>
+          </ul>
+        </label>
+        <ul listbox={other}>
+          <li id="out" option={other} value="s">Small</li>
+        </ul>
+      </main>
+    ));
+    // what the browser does next, if nothing prevents it: a click on the label's button
+    const goes = (id: string) => !fire($(id), "click", { bubbles: true, cancelable: true }).defaultPrevented;
+    for (const [id, chosen, open, on] of [["large", "l", false, false], ["none", "l", true, false], ["head", "l", true, false], ["link", "a", false, true]] as const) {
+      if (!picking.value) await tap($("pick"));
+      await settle();
+      const at = clicks;
+      expect([id, goes(id), size.value, picking.value, clicks]).toEqual([id, on, chosen, open, at]);
+    }
+    expect([goes("kiwi"), goes("out")]).toEqual([true, true]);
+  });
+
+  test("listbox, combobox: a disabled <button option> is passed over by the keys, and chosen by none (#705)", async () => {
+    const [size, food] = [signal("s"), signal<string | null>(null)];
+    const none = signal(true);
+    let kiwi = 0;
+    await page(() => (
+      <main>
+        <div id="sizes" listbox={size}>
+          <button option={size} value="s">S</button>
+          <button id="m" option={size} value="m" disabled>M (sold out)</button>
+          <button option={size} value="l">L</button>
+        </div>
+        <input id="food" combobox={food} />
+        <div>
+          <button id="kiwi" option={food} value="kiwi" disabled={none.value} onClick={() => kiwi++}>Kiwi</button>
+          <button option={food} value="fig">Fig</button>
+        </div>
+      </main>
+    ));
+    await tap($("sizes"));
+    $("sizes").focus();
+    for (const [k, to] of [["ArrowDown", "l"], ["ArrowUp", "s"], ["m", "s"], ["End", "l"]] as const) {
+      await key(k);
+      expect([k, size.value]).toEqual([k, to]);
+    }
+    await tap($("m"));
+    expect(size.value).toBe("l");
+    $("food").focus();
+    await key("ArrowDown");
+    expect(food.value).toBe("fig");
+    // active by the pointer, or disabled since
+    food.value = "kiwi";
+    await key("Enter");
+    expect(kiwi).toBe(0);
+    none.value = false;
+    await key("Enter");
+    expect(kiwi).toBe(1);
+  });
+
+  test("listbox: the ContextMenu key on the list opens the menu of the chosen option, under it, or the list's; each handler called once, the pointer's left alone (#708)", async () => {
+    const [file, menu, whole, bare] = [signal("a"), signal<string | null>(null), signal(false), signal("x")];
+    const said: string[] = [];
+    await page(() => (
+      <main onContextMenu={(e) => said.push("main " + (e.target as Element).id)}>
+        <ul id="files" listbox={file}>
+          {["a", "b"].map((f) => <li id={f} option={file} value={f} contextmenu={menu} onContextMenu={() => said.push(f)}>{f}</li>)}
+        </ul>
+        {["a", "b"].map((f) => <div id={"m" + f} menu={menu} value={f}><button id={"del" + f}>Delete {f}</button></div>)}
+        <ul id="ws" listbox={file} contextmenu={whole}>
+          <li id="c" option={file} value="c">c</li>
+        </ul>
+        <div id="wm" menu={whole}><button id="all">All</button></div>
+        <ul id="bare" listbox={bare}>
+          <li id="x" option={bare} value="x">x</li>
+        </ul>
+      </main>
+    ));
+    $("b").getBoundingClientRect = () => ({ left: 40, bottom: 90, right: 80, top: 70, width: 40, height: 20 });
+    // (as Chrome sends it)
+    const menuKey = (id: string, init = {}) => fire($(id), "contextmenu", { bubbles: true, cancelable: true, button: -1, pointerType: "mouse", clientX: 5, clientY: 5, ...init });
+    $("files").focus();
+    await key("ArrowDown");
+    const e = menuKey("files");
+    await settle();
+    expect([e.defaultPrevented, menu.value, shown("mb"), $("mb").style.inset, active(), said.splice(0)]).toEqual([true, "b", true, "90px auto auto 40px", "delb", ["b", "main b"]]);
+    await key("Escape");
+    await settle();
+    expect([menu.value, active()]).toEqual([null, "files"]);
+    // on the list itself
+    file.value = "c";
+    menuKey("ws");
+    await settle();
+    expect([whole.value, active()]).toEqual([true, "all"]);
+    await key("Escape");
+    await settle();
+    said.length = 0;
+    // none: the browser's own, the handlers told once
+    expect([menuKey("bare").defaultPrevented, said.splice(0)]).toEqual([false, ["main x"]]);
+    // a right click, ctrl and a click on a Mac, a long press, in the list and on none of its options
+    file.value = "b";
+    for (const init of [{ button: 2 }, { button: 0, ctrlKey: true }, { button: 0, pointerType: "touch" }]) expect([menuKey("files", init).defaultPrevented, menu.value, said.splice(0)]).toEqual([false, null, ["main files"]]);
+    // the chosen one not in the list
+    file.value = "z";
+    expect([menuKey("files").defaultPrevented, menu.value]).toEqual([false, null]);
+  });
+
   test("a combobox: Enter while an IME composes is the IME's, no option clicked (#237)", async () => {
     const act = signal<string | null>("a");
     const clicked: string[] = [];
@@ -787,6 +1016,83 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(clicked).toEqual([]);
     await key("Enter");
     expect(clicked).toEqual(["a"]);
+  });
+
+  test("combobox: a press on its list leaves the focus in the input: a list shown while the input has it is there for the click; ↓ goes on (#667)", async () => {
+    const at = signal<string | null>("Apple"), open = signal(false), chosen = signal<string[]>([]), size = signal("s");
+    await page(() => (
+      <main>
+        <input id="i" combobox={at} onFocus={() => (open.value = true)} onBlur={() => (open.value = false)} />
+        {open.value && (
+          <ul id="l">
+            <li id="head">Fruit</li>
+            {["Apple", "Banana", "Cherry"].map((f) => <li id={f} option={at} value={f} onClick={() => (chosen.value = [...chosen.value, f])}>{f}</li>)}
+            <li><input id="own" /></li>
+          </ul>
+        )}
+        <button id="b">b</button>
+        <ul id="sizes" listbox={size}><li id="s" option={size} value="s">S</li><li id="m" option={size} value="m">M</li></ul>
+      </main>
+    ));
+    $("i").focus();
+    await settle();
+    for (const f of ["Cherry", "Banana"]) {
+      await tap($(f));
+      await settle();
+      expect([f, chosen.value.at(-1), active(), open.value]).toEqual([f, f, "i", true] as any);
+    }
+    // a heading, too; a field in the list takes it
+    await tap($("head"));
+    expect(document.activeElement).toBe($("i"));
+    // a listbox takes the focus itself
+    $("b").focus();
+    await tap($("m"));
+    expect([size.value, (document.activeElement as any).id]).toEqual(["m", "sizes"]);
+  });
+
+  test("combobox: its list in a popover that is closed: Enter is the form's, ↓ and ↑ open it with the active option as it was (#649)", async () => {
+    const at = signal<string | null>("Apple"), open = signal(true), log: string[] = [];
+    await page(() => (
+      <main>
+        <input id="i" combobox={at} />
+        <ul id="l" popover={open}>{["Apple", "Apricot", "Banana"].map((f) => <li option={at} value={f} onClick={() => (log.push(f), (open.value = false))}>{f}</li>)}</ul>
+      </main>
+    ));
+    const down = async (key: string) => {
+      const e = fire($("i"), "keydown", { key, cancelable: true });
+      await settle();
+      return [key, e.defaultPrevented, log.splice(0).join(), at.value, shown("l")];
+    };
+    $("i").focus();
+    expect(await down("ArrowDown")).toEqual(["ArrowDown", true, "", "Apricot", true]);
+    expect(await down("Enter")).toEqual(["Enter", true, "Apricot", "Apricot", false]);
+    // closed: Enter sends the form, as many times as it is pressed
+    for (let i = 0; i < 2; i++) expect(await down("Enter")).toEqual(["Enter", false, "", "Apricot", false]);
+    for (const k of ["ArrowDown", "ArrowUp"]) {
+      expect(await down(k)).toEqual([k, true, "", "Apricot", true]);
+      expect(open.value).toBe(true);
+      await key("Escape");
+      await settle();
+      expect([open.value, active()]).toEqual([false, "i"]);
+      expect(await down("Enter")).toEqual(["Enter", false, "", "Apricot", false]);
+    }
+  });
+
+  test("combobox: an input made after its options, or made again, points to the active one (#724)", async () => {
+    const at = signal<string | null>("b"), search = signal(true);
+    await page(() => (
+      <main>
+        <ul><li option={at} value="a">Ann</li><li id="bob" option={at} value="b">Bob</li></ul>
+        {search.value && <input id="i" combobox={at} />}
+      </main>
+    ));
+    for (const n of [1, 2]) {
+      expect([n, $("i").getAttribute("aria-activedescendant")]).toEqual([n, "bob"]);
+      search.value = false;
+      await settle();
+      search.value = true;
+      await settle();
+    }
   });
 
   test("a combobox: no active option, no aria-activedescendant (#238)", async () => {
@@ -1364,6 +1670,124 @@ describe.skipIf(!compiled)("components in the page", () => {
     }
   });
 
+  test("menu: a dialog written in it, beside its item: the menu stays open under it and closes with it; its keys and its buttons are the dialog's (#718)", async () => {
+    const [help, about, more, deep, bar, n] = [signal(false), signal(false), signal(false), signal(false), signal(false), signal(0)];
+    const keys: string[] = [];
+    await page(() => (
+      <main>
+        <div role="menubar"><button id="bar" opens={bar}>File</button><button id="next">Next</button>
+          <div menu={bar}><button id="rename" opens={deep}>Rename…</button><dialog id="r" modal={deep}><input id="name" onKeyDown={(e) => keys.push(e.key + e.defaultPrevented)} /></dialog></div>
+        </div>
+        <button id="help" opens={help}>Help</button>
+        <div id="m" menu={help}>
+          <button id="docs">Docs</button>
+          <button id="item" opens={about}>About</button>
+          <dialog id="d" modal={about}><h2>About</h2><button id="copy" onClick={() => n.value++}>Copy</button><button id="close" closes={about}>Close</button></dialog>
+          <button id="last">Last</button>
+          <button id="more" opens={more}>More</button>
+          <div id="sub" menu={more}><button id="in" opens={deep}>Deep</button></div>
+        </div>
+        <button id="count" onClick={() => n.value++}>Count</button>
+      </main>
+    ));
+    const now = () => [help.value, about.value, shown("m"), $("d").open, active()];
+    const open = async () => (await tap($("help")), await settle(), await tap($("item")), await settle());
+    await open();
+    expect(now()).toEqual([true, true, true, true, "copy"]);
+    // the dialog's: no items of the menu's, their clicks leave both, and the keys are not taken
+    expect(["docs", "item", "copy", "close", "last"].map((id) => $(id).getAttribute("role"))).toEqual(["menuitem", "menuitem", null, null, "menuitem"]);
+    await tap($("copy"));
+    await settle();
+    expect([n.value, ...now()]).toEqual([1, true, true, true, true, "copy"]);
+    for (const k of ["ArrowDown", "Home", "l"]) expect([k, (await key(k)).defaultPrevented, active()]).toEqual([k, false, "copy"]);
+    expect(await tab()).toBe($("close"));
+    expect(now()).toEqual([true, true, true, true, "close"]);
+    // closed, each way: the menu with it, the focus on the menu's button, the page answering
+    for (const how of ["Esc", "its button", "a click outside", "its signal"]) {
+      if (!help.value) await open();
+      if (how === "Esc") await key("Escape");
+      else if (how === "its button") await tap($("close"));
+      else if (how === "a click outside") await tap(document.body);
+      else about.value = false;
+      await settle();
+      expect([how, ...now()]).toEqual([how, false, false, false, false, "help"]);
+      const before = n.value;
+      await tap($("count"));
+      expect([how, n.value]).toEqual([how, before + 1]);
+    }
+    // the menu again, its items as before; ↓ goes past the closed dialog's buttons
+    await tap($("help"));
+    await settle();
+    await key("ArrowDown");
+    await key("ArrowDown");
+    expect(active()).toBe("last");
+    await tap($("docs"));
+    await settle();
+    expect(now().slice(0, 4)).toEqual([false, false, false, false]);
+    // in a menubar's menu: ← and → in the dialog's field are the field's
+    await tap($("bar"));
+    await settle();
+    await tap($("rename"));
+    await settle();
+    expect([bar.value, deep.value, active()]).toEqual([true, true, "name"]);
+    await key("ArrowRight");
+    expect([keys.join(), bar.value, deep.value, active()]).toEqual(["ArrowRightfalse", true, true, "name"]);
+    await key("Escape");
+    await settle();
+    expect([bar.value, deep.value, active()]).toEqual([false, false, "bar"]);
+  });
+
+  test("menu: a dialog in it behind a condition, made as its item opens it (`opens`, `onClick`), in a component, a submenu, a menubar: shown, the menu open under it, and both closed each way (#718)", async () => {
+    const signals = { a: signal(false), b: signal(false), c: signal(false), e: signal(false) };
+    const About = ({ id, open, set = false }: { id: string; open: Signal<boolean>; set?: boolean }) => (
+      <>
+        {set ? <button id={id} onClick={() => (open.value = true)}>About</button> : <button id={id} opens={open}>About</button>}
+        {open.value && (
+          <dialog id={`d-${id}`} modal={open}><button id={`in-${id}`}>Copy</button><button id={`x-${id}`} closes={open}>Close</button></dialog>
+        )}
+      </>
+    );
+    const [help, more, bar, kept] = [signal(false), signal(false), signal(false), signal(false)];
+    await page(() => (
+      <main>
+        <div role="menubar"><button id="file" opens={bar}>File</button><button id="next">Next</button><div id="fm" menu={bar}><About id="c" open={signals.c} /></div></div>
+        <button id="help" opens={help}>Help</button>
+        <div id="m" menu={help}>
+          <button id="docs">Docs</button>
+          <About id="a" open={signals.a} />
+          <About id="b" open={signals.b} set />
+          <button id="more" opens={more}>More</button>
+          <div id="sub" menu={more}><About id="e" open={signals.e} /></div>
+        </div>
+        <button id="alone" opens={kept}>Alone</button>
+        <div id="k" menu={kept}><button id="plain">Plain</button><dialog modal={signal(false)}>never opened</dialog></div>
+      </main>
+    ));
+    for (const [id, button, menu, s] of [["a", "help", "m", help], ["b", "help", "m", help], ["e", "help", "sub", help], ["c", "file", "fm", bar]] as const)
+      for (const how of ["Esc", "its button", "a click outside", "its signal"]) {
+        await tap($(button));
+        await settle();
+        if (id === "e") await tap($("more")), await settle();
+        await tap($(id));
+        await settle();
+        const now = () => [id, how, s.value, shown(menu), signals[id].value, !!$(`d-${id}`)?.open, active()];
+        expect(now()).toEqual([id, how, true, true, true, true, `in-${id}`]);
+        if (how === "Esc") await key("Escape");
+        else if (how === "its button") await tap($(`x-${id}`));
+        else if (how === "a click outside") await tap(document.body);
+        else signals[id].value = false;
+        await settle();
+        expect(now()).toEqual([id, how, false, false, false, false, button]);
+        expect(shown("sub")).toBe(false);
+      }
+    // a dialog that is in the menu, not opened: another item chosen closes the menu as ever
+    await tap($("alone"));
+    await settle();
+    await tap($("plain"));
+    await settle();
+    expect([kept.value, shown("k"), active()]).toEqual([false, false, "alone"]);
+  });
+
   test("dialogs of one signal: another opened while one's exit plays: that exit is played once, to its end (#600)", async () => {
     const which = signal<string | null>(null);
     const ends: (() => void)[] = [];
@@ -1385,6 +1809,60 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([$("a").open, $("b").open, which.value]).toEqual([false, true, "b"]);
   });
 
+  test("listbox: Tab closes a select and goes on from its button, Shift+Tab before it; in a panel of its own, it goes on there (#668)", async () => {
+    const [size, open, filters] = [signal("s"), signal(false), signal(false)];
+    await page(() => (
+      <form>
+        <input id="name" />
+        <button id="b" opens={open}>{size.value}</button>
+        <ul id="l" popover={open} listbox={size}>{["s", "m"].map((x) => <li option={size} value={x}>{x}</li>)}</ul>
+        <input id="street" />
+        <button id="f" opens={filters}>Filters</button>
+        <div id="panel" popover={filters}><ul id="in" listbox={size}><li option={size} value="m">m</li></ul><button id="apply">Apply</button></div>
+        <input id="city" />
+      </form>
+    ));
+    for (const [back, to] of [[false, "street"], [true, "name"]] as const) {
+      size.value = "s";
+      await tap($("b"));
+      await settle();
+      expect([shown("l"), active()]).toEqual([true, "l"]);
+      await key("ArrowDown");
+      expect(await tab(back)).toBe($(to));
+      await settle();
+      expect([open.value, shown("l"), size.value, active()]).toEqual([false, false, "m", to]);
+    }
+    await tap($("f"));
+    await settle();
+    $("in").focus();
+    expect(await tab()).toBe($("apply"));
+    expect([filters.value, shown("panel")]).toEqual([true, true]);
+  });
+
+  test("listbox: options that come once a select is open: the chosen one is put in view; a list on the page is left where it is (#655)", async () => {
+    const [size, open, all] = [signal(3), signal(false), signal<number[]>([])];
+    await page(() => (
+      <main>
+        <button id="b" opens={open}>Size</button>
+        <ul id="l" popover={open} listbox={size}>{all.value.map((n) => <li id={"o" + n} option={size} value={n}>{n}</li>)}</ul>
+      </main>
+    ));
+    await tap($("b"));
+    await settle();
+    window.scrolledTo = null;
+    all.value = [1, 2, 3, 4];
+    await settle();
+    expect(window.scrolledTo).toBe($("o3"));
+    // closed, others come: nothing is scrolled
+    open.value = false;
+    await settle();
+    window.scrolledTo = null;
+    all.value = [];
+    all.value = [3, 4, 5];
+    await settle();
+    expect(window.scrolledTo).toBe(null);
+  });
+
   test("data-activation on an element around the list: the arrows select as they move, and a warning in development says where it goes", async () => {
     const view = signal("a");
     const warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -1404,6 +1882,125 @@ describe.skipIf(!compiled)("components in the page", () => {
     await key("ArrowLeft");
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+
+  test("tabs: an address that names what is in a panel (#api-keys) selects its tab, in tabs in tabs too: a link, the page opened at it, once as the panels are made again (#707)", async () => {
+    const [tab, inner, again] = [signal("general"), signal("x"), signal(0)];
+    const app = () => (
+      <main>
+        <div>
+          {[again.value].map(() => (
+            <section>
+              <button tab={tab} value="general">General</button>
+              <button tab={tab} value="security">Security</button>
+              <div tabpanel={tab} value="general"><h2 id="name">Name</h2></div>
+              <div tabpanel={tab} value="security">
+                <h2 id="ação">API keys</h2>
+                <button tab={inner} value="x">X</button>
+                <button tab={inner} value="y">Y</button>
+                <p tabpanel={inner} value="x">x</p>
+                <p tabpanel={inner} value="y"><b id="deep">Deep</b></p>
+              </div>
+            </section>
+          ))}
+        </div>
+      </main>
+    );
+    const now = () => [tab.value, inner.value, (window.scrolledTo as any)?.id ?? ""];
+    // (the browser: a link's address, then its popstate)
+    const link = async (hash: string) => {
+      history.pushState(null, "", hash);
+      fire(window, "popstate");
+      await tick();
+    };
+    const from = window.location.href;
+    try {
+      // opened at it
+      history.pushState(null, "", "/settings#a%C3%A7%C3%A3o");
+      window.scrolledTo = null;
+      await page(app);
+      expect(now()).toEqual(["security", "x", "ação"]);
+      // another tab chosen, the list made again: the reader stays there
+      tab.value = "general";
+      again.value++;
+      await settle();
+      expect(now()).toEqual(["general", "x", "ação"]);
+      // the same link again, one into the tabs in it
+      window.scrolledTo = null;
+      await link("#a%C3%A7%C3%A3o");
+      expect(now()).toEqual(["security", "x", "ação"]);
+      tab.value = "general";
+      window.scrolledTo = null;
+      await link("#deep");
+      expect([tab.value, inner.value, window.scrolledTo]).toEqual(["security", "y", $("deep")]);
+      // what is shown already, what is not there, or no name an id can have: nothing to do
+      window.scrolledTo = null;
+      for (const hash of ["#deep", "#nowhere", "#100%", "?a=1"]) await link(hash);
+      expect(now()).toEqual(["security", "y", ""]);
+      // away, and back to the address by a link
+      history.pushState(null, "", "/settings#deep");
+      tab.value = "general";
+      history.pushState(null, "", "/other");
+      stop!();
+      host.remove();
+      history.pushState(null, "", "/settings#deep");
+      await page(app);
+      expect([tab.value, inner.value, window.scrolledTo]).toEqual(["security", "y", $("deep")]);
+    } finally {
+      history.pushState(null, "", from);
+    }
+  });
+
+  test("tabs: a form stopped by a field in a panel not shown: the panel is selected, the focus on the field; a checkValidity() changes no tab (#650)", async () => {
+    const tab = signal("profile"), inner = signal("home");
+    await page(() => (
+      <main>
+        <form>
+          <input id="top" />
+          <button tab={tab} value="profile">Profile</button><button tab={tab} value="address">Address</button><button tab={tab} value="card">Card</button>
+          <div id="p1" tabpanel={tab} value="profile"><input id="name" /></div>
+          <div id="p2" tabpanel={tab} value="address">
+            <button tab={inner} value="home">Home</button><button tab={inner} value="work">Work</button>
+            <div tabpanel={inner} value="home"><input id="street" /></div>
+            <div id="work" tabpanel={inner} value="work"><input id="city" /></div>
+          </div>
+          <div id="p3" tabpanel={tab} value="card"><input id="number" /></div>
+          <button id="save">Save</button>
+        </form>
+      </main>
+    ));
+    const frames: (() => void)[] = [];
+    const was = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = ((f: () => void) => frames.push(f)) as any;
+    // what the browser does with a form's fields to correct: `invalid` to each, then the focus to the first that takes it
+    const check = async (ids: string[], report = true) => {
+      const left = ids.filter((id) => !fire($(id), "invalid", { bubbles: false, cancelable: true }).defaultPrevented);
+      if (report) left.some((id) => ($(id).focus(), active() === id));
+      for (const f of frames.splice(0)) f();
+      await settle();
+      return [active(), tab.value, inner.value, ...["p1", "p2", "work", "p3"].filter((id) => !$(id).hidden)];
+    };
+    try {
+      $("save").focus();
+      expect(await check(["city", "number"], false)).toEqual(["save", "profile", "home", "p1"]);
+      // a field before them, on the page or in the panel shown, has it
+      expect(await check(["top", "city", "number"])).toEqual(["top", "profile", "home", "p1"]);
+      expect(await check(["name", "city", "number"])).toEqual(["name", "profile", "home", "p1"]);
+      // in tabs in a panel: both are selected
+      expect(await check(["city", "number"])).toEqual(["city", "address", "work", "p2", "work"]);
+      expect(await check(["number"])).toEqual(["number", "card", "work", "work", "p3"]);
+      // the app says what is wrong itself
+      $("city").addEventListener("invalid", (e: Event) => e.preventDefault());
+      $("save").focus();
+      expect(await check(["city"])).toEqual(["save", "card", "work", "work", "p3"]);
+      // and a tab chosen after goes as before
+      tab.value = "profile";
+      $("name").focus();
+      await settle();
+      expect([tab.value, $("p1").hidden, $("p2").hidden, $("p3").hidden]).toEqual(["profile", false, true, true]);
+    } finally {
+      globalThis.requestAnimationFrame = was;
+    }
   });
 
   test("data-activation on the list itself with another value (an expression): the arrows select, and no warning", async () => {

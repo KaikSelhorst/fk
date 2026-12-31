@@ -11,8 +11,8 @@ type Item = HTMLButtonElement & { popoverTargetElement: HTMLElement | null };
 /** `role="menubar"` (compiled): its items, one Tab stop, moved through with the arrow keys, opening their menus. */
 export function $menubar(bar: HTMLElement) {
   if (tied(bar, "menubar")) return;
-  // its own items: not a menu's in it, nor a disabled one
-  const own = () => [...bar.querySelectorAll<Item>("button,a[href],[role^=menuitem]")].filter((i) => !i.matches(":disabled") && i.parentElement!.closest("[role=menubar],[role=menu]") === bar);
+  // its own items: not a menu's, a popover's or a dialog's in it (#717), nor a disabled one
+  const own = () => [...bar.querySelectorAll<Item>("button,a[href],[role^=menuitem]")].filter((i) => !i.matches(":disabled") && i.parentElement!.closest("[role=menubar],[role=menu],[popover],dialog") === bar);
   let at: HTMLElement | undefined;
   const rove = (to?: HTMLElement) => {
     const all = own();
@@ -37,6 +37,9 @@ export function $menubar(bar: HTMLElement) {
     const n = all.length;
     const k = e.key;
     const t = e.target as Element;
+    // a dialog's keys, written in a menu of the bar's, are the dialog's (#718)
+    const d = t.closest("dialog");
+    if (d && bar.contains(d)) return;
     // in a menu of the bar's (its own keys taken first: a submenu's → and ←): ← → to the next item's menu
     const menu = t.closest("[role=menu]");
     const item = menu ? opened() : (t as Item);
