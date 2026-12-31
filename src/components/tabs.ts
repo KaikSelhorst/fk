@@ -93,6 +93,9 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
   onCleanup(() => reach(s));
 }
 
+/** The field to correct that a panel is shown for (see $tabpanel), until the page is drawn. */
+let wrong: EventTarget | null = null;
+
 /** `tabpanel={signal}` (compiled): the panel of the tab of the same `value`, hidden while another is selected. */
 export function $tabpanel(p: HTMLElement, s: State, value: unknown) {
   if (tied(p, "tabpanel")) return;
@@ -101,4 +104,23 @@ export function $tabpanel(p: HTMLElement, s: State, value: unknown) {
   if (!p.hasAttribute("tabindex")) p.tabIndex = 0;
   pair(s, value, p, 1);
   effect(() => (p.hidden = s.value !== value));
+  // a field in it stops the form it is in: the browser gives the first one the focus and its message, and gives up
+  // on one that is hidden. The panel is shown for it to try, and selected if the focus came; if not (a field before
+  // it, a checkValidity()), hidden again before the page is drawn (#650). Not only in its own signal's panel: in
+  // each one around the field
+  p.addEventListener(
+    "invalid",
+    (e) => {
+      if (!p.hidden || (wrong ??= e.target) !== e.target) return;
+      const here = () => (s.value = value);
+      p.hidden = false;
+      p.addEventListener("focusin", here, { once: true });
+      requestAnimationFrame(() => {
+        wrong = null;
+        p.removeEventListener("focusin", here);
+        p.hidden = s.peek() !== value;
+      });
+    },
+    true,
+  );
 }
