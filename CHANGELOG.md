@@ -154,6 +154,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Sessions: with a store, a server function that returns right after
   `session().set()` or `update()` sends its cookie; it answered 500, and no one
   could sign in. (#481)
+- `listbox`: Tab closes a select, its list in a popover, and goes on to the next field; the list
+  stayed open over it. (#668)
+- `listbox`: a select whose options come after it opens shows the chosen one, not the top of its
+  list. (#655)
 - Uploads: a file's name never has a path: `../dist/server.js`, sent by a client
   that is no browser, is `server.js`. The docs' example wrote with the name as
   sent. (#474)
