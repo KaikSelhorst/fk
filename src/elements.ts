@@ -177,3 +177,12 @@ export function baseUrl(base: string, name: string, value: string): string {
   return value === "/" ? base + "/" : base + value;
 }
 
+/** A URL's hash as an element's id: decoded ("#a%20b" is "a b"); malformed ("#100%"), as written. */
+export function decodedHash(hash: string): string {
+  const id = hash.slice(1);
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
+}

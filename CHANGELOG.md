@@ -171,6 +171,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   documented. Any request did, a page marked `public` for a CDN too, whose answer
   then had the reader's `Set-Cookie`; `fk dev` now says when an answer has both.
   (#484)
+- `tabpanel`: a link to what is in a panel not shown (`#api-keys`), or the page opened at that
+  address, selects its tab, as the browser opens a `<details>`; nothing happened. (#707)
 - Forms: the cookie that brings a form's result back is `__Host-fk-form`, which a
   browser refuses from a sibling subdomain, and the minute it lasts is signed with
   it. One the server had signed for someone else was taken from anyone, for ever.
