@@ -637,6 +637,9 @@ describe.skipIf(!compiled)("components", () => {
     for (const code of [
       `() => <ul>{xs.map((c) => ${li("c.value")})}</ul>`, `() => <ul>{xs.map(c => ${li("c.value")})}</ul>`, `() => <ul>{xs.map(function (c) { return ${li("c.value")}; })}</ul>`, `() => <ul>{xs.map((c: { value: string }, i) => { const n = f(i); return ${li("c.value")}; })}</ul>`,
       `() => { const all = xs.map((c) => ${li("c.value")}); return <ul>{all}</ul>; }`, `() => <ul>{xs.map((c) => <li><b>Don't</b><i option={s} value={c.value + "-x"}>x</i></li>)}</ul>`, `() => <ul>{xs.map((c) => ${li("c.value.id")})}</ul>`,
+      // (the innermost that gives the name says; not one in a comment)
+      `() => <ul><For each={xs} by="id">{(c) => <b>{c.value.all.map((c) => ${li("c.value")})}</b>}</For></ul>`, `() => { { const c = signal(1); f(c); } return <ul>{xs.map((c) => ${li("c.value")})}</ul>; }`,
+      `() => <ul>{xs.flatMap((c) => ${li("c.value")})}</ul>`, `() => <ul>{Array.from(xs.filter((x) => x.on), (c) => ${li("c.value")})}</ul>`, `() => <ul><For<Item> each={xs}>{(c) => ${li("c.value")}}</For></ul>`,
       `() => <ul><For each={xs}>{(c) => ${li("c.value")}}</For></ul>`, `() => <ul><Each each={xs.filter((x) => x.on)}>{(c, i) => ${li("c.value")}}</Each></ul>`,
       `(p) => <button tab={p.of} value={p.value}>x</button>`, `({ of, value }) => <button tab={of} value={value}>x</button>`, `({ open, value }) => <details open={open} value={value}><summary>x</summary></details>`,
     ])
@@ -645,6 +648,8 @@ describe.skipIf(!compiled)("components", () => {
       ["i.value", `() => <ul>{xs.map((c, i) => ${li("i.value")})}</ul>`], ["c.value", `() => <ul><For each={xs} by="id">{(c) => ${li("c.value")}}</For></ul>`], ["c.value", `() => <ul>{xs.map((c) => <li>{c.id}</li>)}${li("c.value")}</ul>`],
       ["c.value.value", `() => <ul>{xs.map((c) => ${li("c.value.value")})}</ul>`], ["c.sel.value", `() => <ul>{xs.map((c) => ${li("c.sel.value")})}</ul>`], ["c.value + user.value", `() => <ul>{xs.map((c) => ${li("c.value + user.value")})}</ul>`],
       ["user.value.id", `() => <ul>${li("user.value.id")}</ul>`], ["p.sel.value", `(p) => ${li("p.sel.value")}`],
+      ["c.value", `() => <ul>{xs.map((c) => <li><For each={c.items} by="id">{(c) => ${li("c.value")}}</For></li>)}</ul>`], ["c.value", `() => <ul>{xs.map((c) => { { const c = signal(1); return ${li("c.value")}; } })}</ul>`],
+      ["c.value", `() => { /* xs.map((c */ return <ul>${li("c.value")}</ul>; }`], ["c.value", `() => <ul>{xs.map((c) => <Index each={c.items}>{(c) => ${li("c.value")}}</Index>)}</ul>`],
       // (as it is written, not as it is read)
       ["sel.value", `({ sel }) => ${li("sel.value")}`],
     ] as const)
@@ -652,7 +657,7 @@ describe.skipIf(!compiled)("components", () => {
   });
 
   test("a field's value is its own with a tip or a context menu: as it opens, live, through a component, in the server's HTML; not one that another component has (#692)", async () => {
-    const own = { in: "Lisbon", menu: "Menu", live: "Porto", box: "weekly", combo: "Porto", do: "publish", rest: "rest", given: "Given", "given-live": "Porto", "given-combo": "Pear" };
+    const own = { in: "Lisbon", menu: "Menu", live: "Porto", box: "weekly", combo: "Porto", do: "publish", rest: "rest", given: "Given", "given-live": "Porto", "given-combo": "Pear", made: "$ 12", "made-last": "$ Porto", "made-in": "$ 7" };
     const ids = [...Object.keys(own), "b", "t", "s"];
     const has = (root: Element) => Object.fromEntries(ids.map((id) => [id, byId(root, id).value ?? ""]));
     const want = { ...own, b: "", t: "", s: "" };
@@ -664,7 +669,7 @@ describe.skipIf(!compiled)("components", () => {
     expect(has(root)).toEqual(want);
     city.value = "Faro";
     await tick();
-    expect(has(root)).toEqual({ ...want, live: "Faro", combo: "Faro", "given-live": "Faro" });
+    expect(has(root)).toEqual({ ...want, live: "Faro", combo: "Faro", "given-live": "Faro", "made-last": "$ Faro" });
     // hydrated, as made
     const at = document.createElement("div") as unknown as Element;
     at.innerHTML = html;

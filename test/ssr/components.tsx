@@ -86,6 +86,10 @@ export function Install(p: { name: string }) {
 }
 
 const Input = (p: any) => <input {...p} />;
+/** A field that makes its own `value` of the one given, before its spread or after it; and a component that gives it on. */
+const Money = ({ value, last, ...rest }: any) => (last ? <input {...rest} value={`$ ${value}`} /> : <input value={`$ ${value}`} {...rest} />);
+const Framed = (p: any) => <span><Money {...p} /></span>;
+
 /** Fields with a tip or a context menu: written so, given through a component's spread, and with a component whose value it is (#692). */
 export function Fields(p: { city: { value: string } }) {
   const tip = signal(false);
@@ -107,6 +111,9 @@ export function Fields(p: { city: { value: string } }) {
       <button id="b" shows={tips} value="b">No field</button>
       <button id="t" name="t" toggle={bold} shows={tips} value="t">A toggle's</button>
       <Tab id="s" shows={tips} value="s">No field</Tab>
+      <Money id="made" shows={tip} value={12} />
+      <Money id="made-last" last shows={tip} value={p.city.value} />
+      <Framed id="made-in" contextmenu={tip} value={7} />
     </form>
   );
 }

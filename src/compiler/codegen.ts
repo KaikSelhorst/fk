@@ -221,27 +221,46 @@ export class Codegen {
   }
 
   /**
-   * Whether `name` is the item of a list around `at`: the first parameter of a `.map()`'s callback, or of
-   * a `<For>`'s with no `by` (with one the item is a signal, as the index always is).
+   * Whether `name` is, at `at`, the item of a list: the first parameter of a `.map()`'s callback, or of a `<For>`'s
+   * with no `by` (with one the item is a signal, as the index always is). The innermost that gives the name says.
    */
   private isItem(name: string, at: number): boolean {
-    const s = this.src;
-    const first = new RegExp(`\\s*(?:async\\s+)?(?:function\\b[^(]*)?\\(?\\s*${name.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "y");
-    /** whether the bracket at `open` holds `at`, and a function of `name` right in it */
-    const holds = (open: number) => ((first.lastIndex = open + 1), first.test(s)) && (matching(s, open) ?? s.length) > at;
+    const s = (this.uncommented ??= uncomment(this.src));
+    const named = `${name.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`;
+    const first = new RegExp(`\\s*(?:async\\s+)?(?:function\\b[^(]*)?\\(?\\s*${named}`, "y");
     const before = s.slice(0, at);
-    for (const x of before.matchAll(/\.\s*map\s*(?:<[^()]*>\s*)?\(/g)) if (holds(x.index + x[0].length - 1)) return true;
-    for (const x of before.matchAll(/<([\w$\u0080-\uffff]+)/g)) {
-      if (this.thunked.get(x[1]!) !== "For") continue;
+    let [last, item] = [-1, false];
+    /** a function of `name` at `fn`, in the bracket at `open`: it gives the name if the bracket holds `at` */
+    const gives = (open: number, is: boolean, fn = open + 1) => {
+      if (open > last && ((first.lastIndex = fn), first.test(s)) && (matching(s, open) ?? s.length) > at) [last, item] = [open, is];
+    };
+    for (const x of before.matchAll(/(\.\s*(?:flatMap|map)\s*(?:<[^()]*>\s*)?)?\(/g)) gives(x.index + x[0].length - 1, x[1] !== undefined);
+    for (const x of before.matchAll(/(?<![\w$\u0080-\uffff.])Array\s*\.\s*from\s*(?:<[^()]*>\s*)?\(/g)) {
+      const open = x.index + x[0].length - 1;
+      let k = open + 1;
+      for (; k < at && s[k] !== ","; k++) if ("([{".includes(s[k]!)) k = (matching(s, k) ?? at) - 1;
+      gives(open, true, k + 1);
+    }
+    for (const x of before.matchAll(/<([A-Z\u0080-\uffff][\w$\u0080-\uffff.]*)(?:<(?:[^<>]|<[^<>]*>)*>)?(?=[\s/>])/g)) {
       // its attributes, to the end of its tag
       let k = x.index + x[0].length;
       let attrs = "";
       for (; k < at && s[k] !== ">"; k++) (attrs += s[k]), s[k] === "{" && (k = (matching(s, k) ?? at) - 1);
       const child = /^>\s*(?=\{)/.exec(s.slice(k, at));
-      if (child !== null && !/\sby\s*=/.test(attrs) && holds(k + child[0].length)) return true;
+      if (child !== null) gives(k + child[0].length, this.thunked.get(x[1]!) === "For" && !/\sby\s*=/.test(attrs));
     }
-    return false;
+    // (`const c = signal(…)` in a block that is not closed yet)
+    for (const x of before.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])(?:const|let|var)\\s+${named}`, "g"))) {
+      let k = x.index;
+      for (; k < at && !")]}".includes(s[k]!); k++) {
+        const end = "([{".includes(s[k]!) ? (matching(s, k) ?? at) : at;
+        if (end < at) k = end - 1;
+      }
+      if (x.index > last && k === at) [last, item] = [x.index, false];
+    }
+    return item;
   }
+  private uncommented: string | undefined;
 
   /** Whether the code of an element's `value` reads a signal: a `.value` that is no key of the props' (`p.value`) or of a list's item (`c.value`, see isItem). */
   private readsSignal(code: string, at: number): boolean {
@@ -553,13 +572,15 @@ export class Codegen {
     const own = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "ref");
     const ui = attrs.filter(isUi);
     // (a tip's alone, on what may be a field: see $value)
-    const given = vc !== "" && mayOwn(attrs) ? `, _$value(_el, () => ${vc.slice(2)})` : vc;
+    const may = vc !== "" && mayOwn(attrs);
+    const given = may ? `, _$value(_el, () => ${vc.slice(2)}, true)` : vc;
     const calls = ui.map((a) => `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${LIST.has(nameOf(a)) ? "" : given}); }`);
     // `role="toolbar"`, `role="menubar"`: kept for the element, and its keys given to it
     for (const a of attrs) if (keyed(a)) calls.push(`${keyed(a)}(_el);`);
     const first = own === undefined ? "" : `(${own.kind === "expr" ? own.code : "undefined"})?.(_el); `;
-    // its value is the attribute's (a combobox's alone, the input's own): read by the component, not spread on its element
-    const hide = v !== undefined && ui.some((a) => !LIST.has(nameOf(a))) ? v : undefined;
+    // its value is the attribute's (a combobox's alone, the input's own): read by the component, not spread on its element;
+    // a prop as any other where it may be a field's: what the component does with it is what the field has
+    const hide = v !== undefined && !may && ui.some((a) => !LIST.has(nameOf(a))) ? v : undefined;
     return {
       attrs: [...attrs.filter((a) => !isUi(a) && a !== own && a !== hide), { kind: "expr", name: "ref", code: `(_el) => { ${first}${calls.join(" ")} }`, ws: " " }],
       hidden: [...ui.map((a) => `${JSON.stringify(nameOf(a))}: { get: () => (${codeOf(a)}) }`), ...(hide === undefined ? [] : [`"value": { get: () => ${vc.slice(2)} }`])].join(", "),
