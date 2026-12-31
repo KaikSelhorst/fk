@@ -92,6 +92,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `menu`: an item disabled while it has the focus (a toggle being saved) leaves it in the
   menu, where the keys go on from that item. It went to `<body>`: no key did anything, and
   Esc did not give it back to the menu's button. (#706)
+- An item that is not on the screen is no item for the keys: one with `hidden`, or left out by
+  the CSS. A menu whose first item was hidden opened with no focus in it, Tab
+  skipped such a toolbar, and the arrows chose a hidden tab or option. (#609)
+- Nor is one on its way out (`leave`): in a combobox whose options fade as they are filtered,
+  ↓ then Enter sent the form, and in tabs the arrows selected the one
+  just closed. (#736)
 - `fk/i18n`: from `/pt`, a link to `alternate("en")` shows the home page in the
   default language, and it is remembered; the reader was sent back to `/pt`. The
   link is now `/en/`, which sets the `locale` cookie and redirects to `/`. (#435)

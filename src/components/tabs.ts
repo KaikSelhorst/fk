@@ -3,7 +3,7 @@
 // aria-selected, aria-controls, the panels' `hidden`, one tab in the Tab order and the arrow keys.
 import { decodedHash } from "../elements";
 import { effect, onCleanup } from "../reactive";
-import { across, click, idOf, listsOf, plain, tied, type State } from "./shared";
+import { across, click, idOf, listsOf, plain, reachable, tied, type State } from "./shared";
 
 /** Per signal, per value: its tab and its panel, to tie together (aria-controls, aria-labelledby). */
 const pairs = new WeakMap<object, Map<unknown, [Element?, Element?]>>();
@@ -38,7 +38,7 @@ function keys(e: KeyboardEvent) {
   const tab = e.currentTarget as HTMLElement;
   const list = tab.closest("[role=tablist]");
   if (list === null) return;
-  const tabs = [...list.querySelectorAll<HTMLElement>("[role=tab]")].filter((t) => t.closest("[role=tablist]") === list && !t.matches(":disabled"));
+  const tabs = [...list.querySelectorAll<HTMLElement>("[role=tab]")].filter((t) => t.closest("[role=tablist]") === list && !t.matches(":disabled") && reachable(t));
   const n = tabs.length;
   const [next, before] = list.getAttribute("aria-orientation") === "vertical" ? ["ArrowDown", "ArrowUp"] : across(list);
   let i = tabs.indexOf(tab);

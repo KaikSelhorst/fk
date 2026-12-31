@@ -1,6 +1,6 @@
 // The components in the page, as a user goes through them: taps, keys, the focus, popovers and dialogs
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
-import { document, fire, history, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
+import { document, fire, history, key, resized, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Dynamic, For, onCleanup, onMount, render, signal, type Signal } from "fk";
 import { VirtualList } from "fk/virtual";
@@ -2205,6 +2205,160 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(queued.mock.calls.length).toBeLessThan(5);
     queued.mockRestore();
     expect([$("t7").tabIndex, $("t0").tabIndex]).toEqual([0, -1]);
+  });
+
+  test("an item on its way out (`leave`) is no item for the keys: tabs, a combobox, a listbox, a menu, a toolbar, a menubar; one that leaves with the focus is where they go on from (#736)", async () => {
+    const names = signal(["a", "b", "c"]);
+    const ends: (() => void)[] = [];
+    const leave = () => new Promise<void>((r) => ends.push(r));
+    const at = signal<string>("a");
+    const typed = signal<string | null>(null);
+    const open = signal(false);
+    const said: string[] = [];
+    const Row = ({ children }: { children: (n: string) => unknown }) => <For each={names}>{(n: string) => children(n)}</For>;
+    const cases: Record<string, [code: () => unknown, key: string, first: string]> = {
+      tabs: [() => <main><div>{<Row>{(n) => <button id={n} tab={at} value={n} leave={leave}>{n}</button>}</Row>}</div><Row>{(n) => <p tabpanel={at} value={n}>{n}</p>}</Row></main>, "ArrowRight", "a"],
+      toolbar: [() => <div role="toolbar"><Row>{(n) => <button id={n} leave={leave}>{n}</button>}</Row></div>, "ArrowRight", "a"],
+      menubar: [() => <div role="menubar"><Row>{(n) => <button id={n} leave={leave}>{n}</button>}</Row></div>, "ArrowRight", "a"],
+      menu: [() => <main><button id="more" opens={open}>More</button><div id="m" menu={open}><Row>{(n) => <button id={n} leave={leave}>{n}</button>}</Row></div></main>, "ArrowDown", "a"],
+      listbox: [() => <ul id="list" listbox={at}><Row>{(n) => <li id={n} option={at} value={n} leave={leave}>{n}</li>}</Row></ul>, "ArrowDown", "list"],
+      combobox: [() => <main><input id="field" combobox={typed} /><ul><Row>{(n) => <li id={n} option={typed} value={n} leave={leave} onClick={() => said.push(n)}>{n}</li>}</Row></ul></main>, "ArrowDown", "field"],
+    };
+    for (const [name, [code, k, first]] of Object.entries(cases)) {
+      (names.value = ["a", "b", "c"]), (at.value = "a"), (typed.value = null);
+      await page(code);
+      if (name === "menu") (open.value = true), await settle();
+      $(first).focus();
+      if (name === "combobox") await key(k);
+      names.value = ["a", "c"];
+      await tick();
+      expect([name, $("b").hasAttribute("data-leaving")]).toEqual([name, true]);
+      await key(k);
+      const now = () => (name === "listbox" ? at.value : name === "combobox" ? typed.value : active());
+      expect([name, now()]).toEqual([name, "c"]);
+      if (name === "tabs") expect(at.value).toBe("c");
+      if (name === "combobox") await key("Enter"), expect(said).toEqual(["c"]);
+      // the one with the focus leaves: the key goes on from its place
+      if (first === "a") {
+        ends.splice(0).forEach((end) => end());
+        await settle();
+        names.value = ["a", "d", "b", "e"];
+        await tick();
+        $("b").focus();
+        names.value = ["a", "d", "e"];
+        await tick();
+        expect([name, active()]).toEqual([name, "b"]);
+        await key(k);
+        expect([name, active()]).toEqual([name, "e"]);
+      }
+      open.value = false;
+      ends.splice(0).forEach((end) => end());
+      await settle();
+      stop!(), host.remove();
+      ends.splice(0).forEach((end) => end());
+      await settle();
+    }
+  });
+
+  test("an item that is not drawn (`hidden`, or by the CSS) is no item for the keys, nor the Tab stop: a menu, a toolbar, a menubar, tabs, a listbox (#609)", async () => {
+    const no = signal(true);
+    const open = signal(false);
+    const view = signal("a");
+    const size = signal("a");
+    const small = { display: "none" } as const;
+    await page(() => (
+      <main>
+        <button id="more" opens={open}>More</button>
+        <div id="m" menu={open}>
+          <button id="edit" hidden={no.value}>Edit</button>
+          <button id="copy">Copy</button>
+          <button id="cut" style={small}>Cut</button>
+          <button id="del">Delete</button>
+        </div>
+        <div role="toolbar">
+          <button id="bold" hidden={no.value}>B</button>
+          <button id="italic">I</button>
+          <button id="under" style={small}>U</button>
+          <button id="strike">S</button>
+        </div>
+        <div role="menubar">
+          <button id="file" hidden={no.value}>File</button>
+          <button id="view">View</button>
+          <button id="help">Help</button>
+        </div>
+        <div>
+          <button id="ta" tab={view} value="a">A</button>
+          <button id="tb" tab={view} value="b" hidden={no.value}>B</button>
+          <button id="tc" tab={view} value="c">C</button>
+        </div>
+        <ul id="sizes" listbox={size}>
+          <li option={size} value="a">a</li>
+          <li option={size} value="b" hidden={no.value}>b</li>
+          <li option={size} value="c">c</li>
+        </ul>
+      </main>
+    ));
+    $("more").focus();
+    await key("Enter");
+    await settle();
+    expect(active()).toBe("copy");
+    await key("ArrowDown");
+    expect(active()).toBe("del");
+    await key("Escape");
+    await settle();
+    // Tab: the first one drawn; and what the arrows go to
+    expect(await tab()).toBe($("italic"));
+    await key("ArrowRight");
+    expect(active()).toBe("strike");
+    expect(await tab()).toBe($("view"));
+    await key("ArrowLeft");
+    expect(active()).toBe("help");
+    expect(await tab()).toBe($("ta"));
+    await key("ArrowRight");
+    expect([active(), view.value]).toEqual(["tc", "c"]);
+    expect(await tab()).toBe($("sizes"));
+    await key("ArrowDown");
+    expect(size.value).toBe("c");
+    // shown again: an item like the others
+    no.value = false;
+    await tick();
+    await key("ArrowUp");
+    expect(size.value).toBe("b");
+    expect(["bold", "italic", "strike"].map((id) => $(id).tabIndex)).toEqual([-1, -1, 0]);
+    $("strike").focus();
+    await key("Home");
+    expect(active()).toBe("bold");
+    // the one in the Tab order hidden: another one is
+    no.value = true;
+    await tick();
+    expect(["bold", "italic", "strike"].map((id) => $(id).tabIndex)).toEqual([-1, 0, -1]);
+  });
+
+  test("a toolbar in a panel that is not shown yet, or with less room: once it is drawn, the Tab stop is one that is (#609)", async () => {
+    const view = signal("a");
+    await page(() => (
+      <main>
+        <div>
+          <button id="ta" tab={view} value="a">A</button>
+          <button id="tb" tab={view} value="b">B</button>
+        </div>
+        <p tabpanel={view} value="a">a</p>
+        <div tabpanel={view} value="b">
+          <div id="bar" role="toolbar">
+            <button id="edit" hidden>Edit</button>
+            <button id="copy">Copy</button>
+            <button id="cut">Cut</button>
+          </div>
+        </div>
+      </main>
+    ));
+    view.value = "b";
+    await tick();
+    resized($("bar"));
+    expect(["edit", "copy", "cut"].map((id) => $(id).tabIndex)).toEqual([-1, 0, -1]);
+    $("copy").style.display = "none";
+    resized($("bar"));
+    expect(["edit", "copy", "cut"].map((id) => $(id).tabIndex)).toEqual([-1, -1, 0]);
   });
 
   test("a list of menus: what each does once it is in the page runs in one microtask for all, not one each", async () => {

@@ -4,7 +4,7 @@
 // written in a menu, opened by one of its items, is a submenu: → opens it, ← and Esc close it, the
 // pointer resting on its item opens it, and an item chosen in it closes every menu it is in.
 import { $popover, backOf } from "./popup";
-import { across, click, later, off, on, tied, unsent, type State } from "./shared";
+import { across, click, later, off, on, reachable, tied, unsent, type State } from "./shared";
 
 type Menu = HTMLElement & { $r?: HTMLElement; $i?: () => HTMLElement[]; $q?: boolean; $f?: () => void; $p?: () => void };
 
@@ -46,7 +46,7 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   let rest: ReturnType<typeof setTimeout> | undefined;
   /** the item under the pointer as it last moved */
   let over: Element | null | undefined;
-  const items = (el.$i = () => own().filter((i) => !i.matches(":disabled") && i.getAttribute("aria-disabled") !== "true"));
+  const items = (el.$i = () => own().filter((i) => !i.matches(":disabled") && i.getAttribute("aria-disabled") !== "true" && reachable(i)));
   prepare();
   // an item disabled while it has the focus (a toggle being saved): the browser gives the focus to <body>
   // (Chrome before this is called, Firefox after), where no key gets to the menu. The menu takes it, and the

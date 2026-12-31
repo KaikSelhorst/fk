@@ -108,6 +108,12 @@ export const later = (fn: () => void) =>
 export const across = (el: Element): [next: string, before: string] =>
   getComputedStyle(el).direction === "rtl" ? ["ArrowLeft", "ArrowRight"] : ["ArrowRight", "ArrowLeft"];
 
+/**
+ * Whether a key can go to an item: not to one that is not drawn (`hidden`, `display: none`: focus() does nothing on it,
+ * #609), nor to one on its way out (its component is gone, #736), but for the one with the focus: the key goes on from it.
+ */
+export const reachable = (el: HTMLElement) => el.checkVisibility() && (el.matches(":focus") || el.closest("[data-leaving]") === null);
+
 /** A button that submits no form, unless its type is written. */
 export const plain = (b: Element) => b.hasAttribute("type") || b.setAttribute("type", "button");
 

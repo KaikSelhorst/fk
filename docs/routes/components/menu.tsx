@@ -188,7 +188,7 @@ export default () => {
       <h3>Links and a disabled item</h3>
       <p>
         A link is an item that navigates. <code>disabled</code> (or <code>aria-disabled="true"</code> on a link) leaves an item where it
-        is, skipped by the arrow keys.
+        is, skipped by the arrow keys; <code>hidden</code> leaves it out.
       </p>
       <Demo state={`account.value = ${account.value}`}>
         <div>

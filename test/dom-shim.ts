@@ -502,6 +502,12 @@ class MElement extends MNode {
   set hidden(v: boolean) {
     v ? this.setAttribute("hidden", "") : this.removeAttribute("hidden");
   }
+  /** drawn: in nothing `hidden` or `display: none` (written on it), nor in a closed popover or dialog. Outside the page too, where tests mount theirs */
+  checkVisibility(): boolean {
+    for (let e: any = this; e instanceof MElement; e = e.parentNode)
+      if (e.hidden || e.style?.display === "none" || (e.hasAttribute("popover") && !e.popoverShowing) || (e.localName === "dialog" && !e.hasAttribute("open"))) return false;
+    return true;
+  }
   private own?: boolean;
   /** a form control's: the one its `form` names, else the one around it */
   get form(): MElement | null | undefined {
@@ -1021,6 +1027,22 @@ class MMutationObserver {
   }
 }
 (globalThis as any).MutationObserver = MMutationObserver;
+
+/** Nothing has a size here: what is observed is told when a test says that it changed (see resized). */
+const sized = new Map<unknown, () => void>();
+(globalThis as any).ResizeObserver = class {
+  constructor(private cb: () => void) {}
+  observe(el: unknown) {
+    sized.set(el, this.cb);
+  }
+  unobserve(el: unknown) {
+    sized.delete(el);
+  }
+  disconnect() {
+    for (const [el, cb] of sized) if (cb === this.cb) sized.delete(el);
+  }
+};
+export const resized = (el: unknown) => sized.get(el)?.();
 
 export const document = new MDocument();
 (globalThis as any).document = document;
