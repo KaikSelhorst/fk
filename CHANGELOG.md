@@ -369,6 +369,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In Firefox, Back and Forward go to the page of the address at an entry the browser has lost
   (`navigation.currentEntry` is `null`), scrolled as it was left. The address changed and the page
   did not, and no link worked after it. (#709)
+- The same of an object in another (`config.side.isServer`), of a key asked as a text
+  (`env["isServer"]`), of one that is a function or a getter (`env.onServer()`), and of an object with
+  any type after it, or with a `...` before the key. A key given again by a name that is worked out
+  (`[name]: true`) no longer leaves out what the page asks for. (#678)
+- And of one with a type, a `!` or parentheses on it: `(env as any).isServer`, `env!.side!.isServer`.
+  `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
 
 ### Changed
 
