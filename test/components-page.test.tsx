@@ -158,6 +158,66 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(active()).toBe("gamma");
   });
 
+  for (const how of ["as Firefox does, after", "as Chrome does, at once"])
+    test(`menu: an item disabled while it has the focus gives it to the menu: the keys go on from there, Esc closes it (the browser takes the focus from it ${how}, #706)`, async () => {
+      const [open, wrap, saving, gone] = [signal(false), signal(false), signal(false), signal(false)];
+      await page(() => (
+        <main>
+          <button id="view" opens={open}>View</button>
+          <div id="menu" menu={open}>
+            <button id="new">New</button>
+            {!gone.value && <button id="wrap" toggle={wrap} disabled={saving.value} onClick={() => ((saving.value = true), how.includes("Chrome") && $("wrap").blur())}>Wrap lines</button>}
+            <button id="full">Full screen</button>
+            <button id="close">Close</button>
+          </div>
+        </main>
+      ));
+      const save = async () => {
+        await tap($("view"));
+        await settle();
+        await key("ArrowDown");
+        expect(active()).toBe("wrap");
+        await tap($("wrap"));
+        await settle();
+        expect([wrap.value, open.value, active()]).toEqual([true, true, "menu"]);
+        wrap.value = false;
+      };
+      for (const [k, to] of [["ArrowDown", "full"], ["ArrowUp", "new"], ["c", "close"]] as const) {
+        await save();
+        await key(k);
+        expect([k, active()]).toEqual([k, to]);
+        await key("Escape");
+        await settle();
+        saving.value = false;
+        await settle();
+      }
+      // saved: enabled again, from the same item
+      await save();
+      saving.value = false;
+      await settle();
+      await key("ArrowDown");
+      expect(active()).toBe("full");
+      await key("Escape");
+      await settle();
+      // Esc from the menu itself
+      await save();
+      await key("Escape");
+      await settle();
+      expect([open.value, active()]).toEqual([false, "view"]);
+      saving.value = false;
+      // that item gone since: from the first, and from the last
+      for (const [k, to] of [["ArrowDown", "new"], ["ArrowUp", "close"]] as const) {
+        await save();
+        gone.value = true;
+        await settle();
+        await key(k);
+        expect([k, active()]).toEqual([k, to]);
+        await key("Escape");
+        saving.value = gone.value = false;
+        await settle();
+      }
+    });
+
   test("menu: a letter with Ctrl, Meta or Alt is the page's shortcut, not the menu's typeahead (#235)", async () => {
     const open = signal(false);
     await page(() => (
@@ -1048,6 +1108,77 @@ describe.skipIf(!compiled)("components in the page", () => {
       await tick();
       expect([shown("tip"), by()]).toEqual([true, said]);
     }
+  });
+
+  test("dialog: one open inside another, or in a popover, closes with it, whatever its closedby, its exit playing too; the page answers, the focus on the button that opened the first (#703)", async () => {
+    const [edit, sure, more] = [signal(false), signal(false), signal(false)];
+    const [pop, asking] = [signal(false), signal(false)];
+    const by = signal<"any" | "none">("any");
+    await page(() => (
+      <main>
+        <button id="edit" opens={edit}>Edit</button>
+        <dialog id="outer" modal={edit}>
+          <button id="del" opens={sure}>Delete…</button>
+          <dialog id="inner" modal={sure} closedby={by.value}>
+            <button id="yes" closes={edit}>Delete</button>
+            <button id="no" closes={sure}>No</button>
+            <button id="more" opens={more}>More</button>
+            <dialog id="deep" modal={more}>
+              <button id="all" closes={edit}>All</button>
+            </dialog>
+          </dialog>
+        </dialog>
+        <button id="bpop" opens={pop}>Pop</button>
+        <div id="pop" popover={pop}>
+          <button id="ask" opens={asking}>Ask</button>
+          <dialog id="asked" modal={asking}>
+            <button id="away" closes={pop}>Yes</button>
+          </dialog>
+        </div>
+      </main>
+    ));
+    const now = () => [edit.value, sure.value, more.value, ...["outer", "inner", "deep"].map((id) => ($(id) as any).open), active()];
+    const none = [false, false, false, false, false, false, "edit"];
+    for (const closedby of ["any", "none"] as const) {
+      by.value = closedby;
+      for (const close of [() => tap($("yes")), () => (edit.value = false), () => ($("outer") as any).close()]) {
+        await tap($("edit"));
+        await tap($("del"));
+        await settle();
+        expect([closedby, ...now().slice(0, 5)]).toEqual([closedby, true, true, false, true, true]);
+        await close();
+        await settle();
+        expect([closedby, ...now()]).toEqual([closedby, ...none]);
+      }
+    }
+    // both their exits
+    await tap($("edit"));
+    await tap($("del"));
+    edit.value = false;
+    expect([sure.value, $("outer").hasAttribute("data-closing"), $("inner").hasAttribute("data-closing")]).toEqual([false, true, true]);
+    await settle();
+    // three deep
+    for (const id of ["edit", "del", "more"]) await tap($(id));
+    await settle();
+    await tap($("all"));
+    await settle();
+    expect(now()).toEqual(none);
+    // in a popover, closed by its signal, a button in the dialog, the platform
+    for (const close of [() => (pop.value = false), () => tap($("away")), () => $("pop").hidePopover()]) {
+      await tap($("bpop"));
+      await tap($("ask"));
+      await settle();
+      expect([pop.value, asking.value, shown("pop"), ($("asked") as any).open]).toEqual([true, true, true, true]);
+      await close();
+      await settle();
+      expect([pop.value, asking.value, shown("pop"), ($("asked") as any).open, active()]).toEqual([false, false, false, false, "bpop"]);
+    }
+    // the inner one alone
+    await tap($("edit"));
+    await tap($("del"));
+    await tap($("no"));
+    await settle();
+    expect(now()).toEqual([true, false, false, true, false, false, "del"]);
   });
 
   test("popover: its closes button, or its opens button while open, plays its exit before it hides; opened again meanwhile, it stays (#98)", async () => {
