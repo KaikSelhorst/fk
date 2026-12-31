@@ -238,14 +238,14 @@ a {
   text-decoration: none;
 }
 /* links in text: the text's own color, underlined, the line gone on hover */
-.content :is(p, li, td, dd) a, .lead a, .notes a {
+.content :is(p, li, td, dd) a, .lead a {
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
   transition: text-decoration-color 0.15s;
 }
-.content :is(p, li, td, dd) a:hover, .lead a:hover, .notes a:hover {
+.content :is(p, li, td, dd) a:hover, .lead a:hover {
   text-decoration-color: transparent;
 }
 .lead {
@@ -1153,105 +1153,7 @@ button:hover {
 }
 
 
-/* cards */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
-  gap: 1rem;
-  margin-top: 2rem;
-}
-.card {
-  display: block;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1.25rem;
-  transition: border-color 0.15s, transform 0.15s, background 0.15s;
-}
-a.card {
-  color: var(--prose);
-}
-a.card:hover {
-  border-color: var(--border-strong);
-  background: var(--background);
-  color: var(--prose);
-  transform: translateY(-1px);
-}
-.card h2 {
-  margin: 0.75rem 0 0.4rem;
-  font-size: 1.05rem;
-}
-.card small {
-  color: var(--muted-fg);
-}
-.badge {
-  display: inline-block;
-  font: 0.7rem var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  padding: 0.15rem 0.5rem;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--muted-fg);
-}
-.badge.studying {
-  color: var(--info);
-  border-color: color-mix(in srgb, var(--info) 40%, transparent);
-}
-.badge.decided {
-  color: var(--foreground);
-  border-color: var(--border-strong);
-}
-.badge.built {
-  color: var(--foreground);
-  border-color: var(--border-strong);
-}
-
-
-/* the lab */
-.crumbs {
-  color: var(--muted-fg);
-  font-size: 0.875rem;
-}
-.matrix {
-  display: grid;
-  grid-template-columns: 11rem repeat(var(--cols), minmax(6.5rem, 1fr));
-  overflow-x: auto;
-  gap: 0.6rem 1rem;
-  align-items: center;
-  margin: 2rem 0;
-  padding: 1.25rem;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.matrix > b {
-  font-size: 0.85rem;
-}
-.matrix > b.rec::after {
-  content: " ★";
-  color: var(--foreground);
-}
-.crit {
-  display: flex;
-  flex-direction: column;
-  color: var(--foreground);
-  font-size: 0.875rem;
-}
-.crit small {
-  color: var(--muted-fg);
-  font-size: 0.72rem;
-  line-height: 1.3;
-}
-.score {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.score.total {
-  font: 0.85rem var(--mono);
-  color: var(--foreground);
-}
+/* benchmarks */
 .track {
   flex: 1;
   height: 0.5rem;
@@ -1271,140 +1173,6 @@ a.card:hover {
   min-width: 1.5rem;
   text-align: right;
 }
-.toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin: 1rem 0;
-}
-.segmented {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-.segmented button {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--prose);
-}
-.segmented button[aria-pressed="true"] {
-  background: var(--muted-bg);
-  color: var(--foreground);
-}
-.tabs {
-  display: flex;
-  gap: 0.25rem;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 1rem;
-}
-.tabs button {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--prose);
-}
-.tabs button[aria-selected="true"] {
-  color: var(--foreground);
-  border-bottom-color: var(--foreground);
-}
-.options {
-  display: grid;
-  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-  gap: 1rem;
-}
-/* more options than fit side by side: as many columns as fit, then the next row */
-.options.many {
-  grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
-}
-.notes {
-  margin: 1.5rem 0 0;
-  padding: 1rem 1.25rem;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.notes b {
-  font-size: 0.85rem;
-}
-.prior {
-  margin-top: 3rem;
-}
-.prior > p {
-  margin: 0 0 1rem;
-}
-.notes ul {
-  margin: 0.5rem 0 0;
-  padding-left: 1.1rem;
-}
-.notes li {
-  margin: 0.35rem 0;
-}
-.option {
-  display: flex;
-  flex-direction: column;
-}
-.option.recommended {
-  border-color: var(--border-strong);
-}
-.option.chosen {
-  border-color: var(--foreground);
-  box-shadow: 0 0 0 1px var(--foreground);
-}
-.option header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-.option h3 {
-  margin: 0;
-}
-.option .code pre {
-  font-size: 0.85rem;
-}
-.pros, .cons {
-  list-style: none;
-  padding: 0;
-  margin: 0.4rem 0;
-  font-size: 0.875rem;
-}
-.pros li, .cons li {
-  padding: 0.15rem 0 0.15rem 1.4rem;
-  position: relative;
-}
-.pros li::before {
-  content: "+";
-  position: absolute;
-  left: 0.2rem;
-  color: var(--success);
-  font-weight: 700;
-}
-.cons li::before {
-  content: "−";
-  position: absolute;
-  left: 0.2rem;
-  color: var(--error);
-  font-weight: 700;
-}
-.cost {
-  margin-top: auto;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--border);
-  font-size: 0.85rem;
-}
-.cost b {
-  color: var(--muted-fg);
-  font-weight: 500;
-  margin-right: 0.4rem;
-  text-transform: uppercase;
-  font-size: 0.7rem;
-  letter-spacing: 0.06em;
-}
-
-
-/* benchmarks */
 /* the page and its index at the side (wide screens; the tabs are enough on a narrow one) */
 .bench-page {
   display: grid;
@@ -1663,13 +1431,6 @@ a.card:hover {
   }
   .pager a.next {
     grid-column: 1;
-  }
-  .options {
-    grid-template-columns: 1fr;
-  }
-  .matrix {
-    grid-template-columns: 8rem repeat(var(--cols), minmax(5.5rem, 1fr));
-    font-size: 0.8rem;
   }
   .bench-grid {
     grid-template-columns: 1fr;

@@ -1,7 +1,7 @@
-// How fast tsc checks typed calls to routes, three ways (the Lab's "typed
-// routes" study): N endpoint files and N calls typed by a generated map keyed
-// by the file's path (registry), by the URL string matched against every
-// route's pattern (url, Nuxt-style) and by nested RPC types (rpc, Hono-style).
+// How fast tsc checks typed calls to routes, three ways: N endpoint files and N
+// calls typed by a generated map keyed by the file's path (registry), by the URL
+// string matched against every route's pattern (url, Nuxt-style) and by nested
+// RPC types (rpc, Hono-style).
 // Prints check time, type instantiations and memory per way and N.
 // Usage: bun bench/types/run.ts [N…] (default 100 500 2000)
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";

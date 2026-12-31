@@ -224,8 +224,8 @@ const Navigation = () => (
         <b>The scroll</b> goes with the new page, inside the transition: the old one is captured where it was.
       </li>
       <li>
-        <b>Another layout.</b> When the new page has other layouts around it than the one it leaves (a guide with a sidebar, a Lab page
-        without), the transition has the type <code>layout</code>. The CSS can animate that change apart, with{" "}
+        <b>Another layout.</b> When the new page has other layouts around it than the one it leaves (a guide with a sidebar, the
+        benchmarks without), the transition has the type <code>layout</code>. The CSS can animate that change apart, with{" "}
         <code>:active-view-transition-type(layout)</code>. These docs fade one page out before the other comes in there, so a sidebar is
         never drawn across the other page's text.
       </li>

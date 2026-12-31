@@ -1990,7 +1990,7 @@ for the control-flow operations).
 
 ### Priority 32: file-based routing (after v0.26.0)
 
-#### 32.1 Design · ✅ (chosen in the docs' Lab: route files with a load export)
+#### 32.1 Design · ✅ (route files with a load export)
 - **Scan** (`routes-scan.ts`, by the CLI): files and folders are segments,
   `layout.tsx` is reserved (a look-alike, `Layout.tsx`, is reported), `_`
   and `.` files are helpers; a regex tells which files export `load`. The
@@ -2023,7 +2023,7 @@ for the control-flow operations).
   2.34, Next.js 2.38, Nuxt 3.31), save 141 ms (SvelteKit 63 ms, SolidStart
   98, Nuxt 110, Next.js 159), build 31 ms (1.28–4.41 s).
 
-#### 32.2 API routes · ✅ (chosen in the docs' Lab: method exports, and a router when it grows)
+#### 32.2 API routes · ✅ (method exports, and a router when it grows)
 - **Design:** a route file with no default export and `GET`, `POST`… is an
   endpoint; one that exports `fetch` is a router mounted (Hono's
   `app.fetch`), every request under its path handed to it unchanged, so an
@@ -2076,7 +2076,7 @@ for the control-flow operations).
   time). The browser's bundle: the same (16,203 → 16,200 B gzip).
 
 #### 32.4 Typed routes · ✅
-- **Design** (the Lab's "typed routes", six ways compared): a generated map
+- **Design** (six ways compared): a generated map
   from each file's key to its kind and module, looked up per call, against
   nested RPC types (Hono's client) and a URL matched against every route's
   pattern (Nuxt's `$fetch`).
