@@ -8,7 +8,7 @@
 // Bun answers `typeof window` before it reads the imports, and a constant after: `if (isServer) db.on(…)` left `db`'s
 // module, and its key, in the page (#585). So the question a name stands for is written in its place, wherever it is
 // used (see asWindow), by both of a build's readings of a module.
-import { type Changed, changedIn, doesChange, fileOf, type Files, isChanged, mayBeChanged, mayChange, newFiles, originOf, withKeys } from "./files";
+import { type Changed, changedIn, doesChange, fileOf, type Files, isChanged, mayBeChanged, mayChange, newFiles, originOf, takenBy, withKeys } from "./files";
 import { reached } from "./kept";
 import { armsOf, doing, type Either, eithersOf, type Item, neverRun, type Scan, scan, statementOf } from "./split";
 import { ACTS, ofServer, SERVER } from "./whose";
@@ -53,6 +53,13 @@ const METHOD = /^\s*\(\s*\)(?:\s*:\s*\w+)?\s*\{\s*return(?![\w$\u0080-\uffff])/;
 const RETURNED = /^([^;{}]*);?\s*\}$/;
 /** What is taken from an object, and what comes after the `=`: `const { isServer, ssr: s } = env`. */
 const TAKEN = /^\s*(?:export\s+)?(?:(?:const|let|var)(?![\w$\u0080-\uffff])\s*)?\{([^{}]*)\}\s*=\s*/;
+/** `const { side } = config`, `const side = config.side`: an object, or one in it, by another name; its type may be written, before the `=` or after (`as any`). */
+const LOCAL = new RegExp(
+  `(?<![\\w$\\u0080-\\uffff.])const(?:\\s*\\{([^{}]*)\\}|\\s+(${NAME}))(?:\\s*:[^=;()]*)?\\s*=\\s*(${NAME}(?:\\s*\\??\\.\\s*${NAME})*)` +
+    `(?:[^\\S\\n]+(?:as|satisfies)[^\\S\\n](?![^;\\n]*[^\\w$](?:in|instanceof)[^\\w$])[\\w$\\u0080-\\uffff \\t.,:<>[\\]{}|"']*)?` +
+    `(?=\\s*(?:[;,}]|$)|[^\\S\\n]*\\n\\s*(?!(?:in|instanceof|as|satisfies)(?![\\w$\\u0080-\\uffff]))[\\w$\\u0080-\\uffff}])`,
+  "g",
+);
 const LITERAL = /^\$fk_is\((!0|!1|true|false|void 0|\{\}|\(\) => \{\}|-?[\d.]+|"(?:[^"\\]|\\.)*")\);?$/;
 
 const writers = new Map<string, Bun.Transpiler>();
@@ -115,18 +122,6 @@ function keyOf(code: string, m: string, from: number, to: number, key: string): 
     }
   }
   return undefined;
-}
-
-/** The key each name of a pattern (masked, what is in its braces) is taken by; undefined when it has more than names. */
-function takenBy(pattern: string): Map<string, string> | undefined {
-  const by = new Map<string, string>();
-  for (const part of pattern.split(",")) {
-    if (part.trim() === "") continue;
-    const [, key, name = key] = new RegExp(`^\\s*(${NAME})(?:\\s*:\\s*(${NAME}))?\\s*$`).exec(part) ?? [];
-    if (key === undefined) return undefined;
-    by.set(name!, key);
-  }
-  return by;
 }
 
 interface Edit {
@@ -385,27 +380,31 @@ export function sidesOf(source: string, { m: masks, items, declared, imports }: 
     return { from: x.index + x[0].indexOf("{"), to, by: `{ ${left.join(", ")} } = ${masked.slice(at, to)}${its.map(({ name, by }) => `, ${name} = ${by}`).join("")}` };
   };
 
-  /** Where an item's code uses a name that stands for a question, as itself: not a local of that name, a key or a type. */
-  const uses = (it: Item): Edit[] => {
-    const [text, masked] = [statementOf(code, it), statementOf(m, it)];
-    const found: { at: number; to: number; end: number; key: string; name: string; worth: Worth; taken?: Edit }[] = [];
-    for (const x of masked.matchAll(USES)) {
-      const [, name, keys] = x;
-      if (!own(name!) || it.names.includes(name!)) continue;
-      const taken = takenIn(masked, x.index, x.index + x[0].length);
-      if (taken !== undefined) found.push({ at: x.index, to: x.index + name!.length, end: x.index + name!.length, key: name!, name: name!, worth: { call: false, page: undefined, server: undefined }, taken });
-      const is = told(name!, keys!);
-      if (is === undefined || is.worth.changes || !PLAIN.test(is.worth.page ?? "") || !PLAIN.test(is.worth.server ?? "")) continue;
-      const [to, worth] = [x.index + is.length, is.worth];
-      const call = /^\s*\(\s*\)/.exec(masked.slice(to));
-      if (worth.call === (call !== null)) found.push({ at: x.index, to, end: to + (call?.[0].length ?? 0), key: is.path, name: name!, worth });
-    }
+  /** Where a code uses a name that stands for a question: `at` to `to` (`end`, with its call), as the parser is told of it (`key`). */
+  interface Use {
+    at: number;
+    to: number;
+    end: number;
+    key: string;
+    name: string;
+    worth: Worth;
+    taken?: Edit;
+  }
+  /** A name with the keys after it (`x`, see USES), when it stands for a question that nothing changes. */
+  const useOf = (x: RegExpMatchArray, masked: string, is: ReturnType<typeof told>): Use | undefined => {
+    if (is === undefined || is.worth.changes || !PLAIN.test(is.worth.page ?? "") || !PLAIN.test(is.worth.server ?? "")) return undefined;
+    const to = x.index! + is.length;
+    const call = /^\s*\(\s*\)/.exec(masked.slice(to));
+    return is.worth.call === (call !== null) ? { at: x.index!, to, end: to + (call?.[0].length ?? 0), key: is.path, name: x[1]!, worth: is.worth } : undefined;
+  };
+  /** The questions in the place of those uses that are free in the code: not a local's of that name, a key or a type. */
+  const asIs = (text: string, masked: string, found: Use[], lead: number): Edit[] => {
     if (found.length === 0) return [];
     const define = Object.fromEntries(found.map((u) => [u.key, "$fk_free"]));
     /** how many of them the parser finds (a local's are its own) */
     const count = (text: string) => writes(loader, define).transformSync(`${text}\n`).split("$fk_free").length - 1;
     /** `{ isServer }`: an object's, which has no place for a value (a template's `${isServer}` and JSX's `{isServer}` do) */
-    const isShort = ({ at, end }: (typeof found)[number]) => {
+    const isShort = ({ at, end }: Use) => {
       if (!/[{,]\s*$/.test(masked.slice(0, at)) || !/^\s*[,}]/.test(masked.slice(end))) return false;
       try {
         return count(`${text.slice(0, at)}(0)${text.slice(end)}`) < 0;
@@ -417,7 +416,6 @@ export function sidesOf(source: string, { m: masks, items, declared, imports }: 
       const all = count(text);
       const without = [...found].sort((a, b) => b.at - a.at).reduce((t, u) => `${t.slice(0, u.at)}$fk_one${t.slice(u.to)}`, text);
       const free = all === found.length && count(without) === 0 ? found : found.filter((u) => count(`${text.slice(0, u.at)}$fk_one${text.slice(u.to)}`) === all - 1);
-      const lead = leadOf(it, text);
       return free.flatMap((u) => {
         const { at, end, name, worth } = u;
         if (u.taken !== undefined) return { from: lead + u.taken.from, to: lead + u.taken.to, by: u.taken.by };
@@ -429,6 +427,56 @@ export function sidesOf(source: string, { m: masks, items, declared, imports }: 
       // (its own error comes with the build)
       return [];
     }
+  };
+  /**
+   * The same of an object that a function gives another name: `const { side } = config; if (side.isServer)`. With the
+   * name declared as another one there, those that were it are free.
+   */
+  const usesOfLocals = (text: string, masked: string, lead: number): Edit[] =>
+    [...masked.matchAll(LOCAL)].flatMap((d) => {
+      const [all, pattern, whole, object] = d as unknown as [string, string | undefined, string | undefined, string];
+      const [first, ...path] = pathOf(object) as [string, ...string[]];
+      if (!own(first) || !/[{(]/.test(masked.slice(0, d.index).replace(/^\s*export/, ""))) return [];
+      const names = whole !== undefined ? [[whole, undefined] as const] : [...(takenBy(pattern!) ?? [])];
+      const from = d.index + all.search(/[\s{]/);
+      return names.flatMap(([name, key]) => {
+        // (the module has one of that name: it is free too)
+        if (own(name)) return [];
+        const object = [...path, ...(key === undefined ? [] : [key])];
+        const found = [...masked.matchAll(USES)].flatMap((x): Use[] => {
+          if (x[1] !== name || x.index < d.index + all.length) return [];
+          for (let keys = x[2]!; keys !== ""; keys = keys.slice(0, /\s*\??\.\s*[^.?]*$/.exec(keys)!.index)) {
+            const [, ...inner] = pathOf(name + keys);
+            const worth = of(first, [...object, ...inner].join("."));
+            const use = worth && useOf(x, masked, { path: [name, ...inner].join("."), length: name.length + keys.length, worth });
+            if (use !== undefined) return [use];
+          }
+          return [];
+        });
+        // (one there that is not the function's: the page's own `name`)
+        if (found.length === 0 || asIs(text, masked, found, lead).length > 0) return [];
+        const head = all.slice(from - d.index, all.lastIndexOf("="));
+        const at = from + head.search(new RegExp(`(?<![\\w$\\u0080-\\uffff])${name.replace(/\$/g, "\\$")}${whole === undefined ? "\\s*(?=[,}\\s]|$)(?!\\s*:)" : "(?![\\w$\\u0080-\\uffff])"}`));
+        const by = whole === undefined && key === name ? `${name}: $fk_local` : "$fk_local";
+        const more = by.length - name.length;
+        const other = (t: string) => t.slice(0, at) + by + t.slice(at + name.length);
+        return asIs(other(text), other(masked), found.map((u) => ({ ...u, at: u.at + more, to: u.to + more, end: u.end + more })), lead - more);
+      });
+    });
+  /** Where an item's code uses a name that stands for a question, as itself: not a local of that name, a key or a type. */
+  const uses = (it: Item): Edit[] => {
+    const [text, masked] = [statementOf(code, it), statementOf(m, it)];
+    const found: Use[] = [];
+    for (const x of masked.matchAll(USES)) {
+      const [, name, keys] = x;
+      if (!own(name!) || it.names.includes(name!)) continue;
+      const taken = takenIn(masked, x.index, x.index + x[0].length);
+      if (taken !== undefined) found.push({ at: x.index, to: x.index + name!.length, end: x.index + name!.length, key: name!, name: name!, worth: { call: false, page: undefined, server: undefined }, taken });
+      const use = useOf(x, masked, told(name!, keys!));
+      if (use !== undefined) found.push(use);
+    }
+    const lead = leadOf(it, text);
+    return [...asIs(text, masked, found, lead), ...usesOfLocals(text, masked, lead)];
   };
 
   /**
