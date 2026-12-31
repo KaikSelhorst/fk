@@ -249,7 +249,8 @@ export default () => {
       <ul class="points">
         <li>
           <b>A list that opens and closes</b> (<code>aria-expanded</code>): the list is shown as your app writes it. Put it in a{" "}
-          <a href="/components/popover">popover</a>, or behind a condition.
+          <a href="/components/popover">popover</a>, or behind a condition. In a popover that is closed, <kbd>↓</kbd> and <kbd>↑</kbd>{" "}
+          open it, and <kbd>Enter</kbd> is the form's.
         </li>
         <li>
           <b>A select of your own</b> (a list with its button, no input): a <a href="/components/listbox">listbox</a>. And{" "}
