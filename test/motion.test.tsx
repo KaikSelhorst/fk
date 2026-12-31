@@ -1,6 +1,9 @@
-import { document } from "./dom-shim";
+import { document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { For, render, signal } from "fk";
+import { Dynamic, For, hydrate, render, signal } from "fk";
+import * as ssrPage from "./ssr/motion";
+import { VirtualList } from "fk/virtual";
+import { serverRender } from "./ssr-helpers";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
 const tick = () => new Promise((r) => setTimeout(r));
@@ -267,6 +270,195 @@ describe.skipIf(!compiled)("leave", () => {
     }
   });
 
+  test("given to a component that spreads its props, or to Dynamic: the element's, as its onClick is; the component's own ref called too (#643)", async () => {
+    const Card = (p: any) => <p {...p} />;
+    const Titled = ({ title, ...rest }: any) => <p {...rest}>{title}</p>;
+    const Deep = (p: any) => <Card {...p} leave={p.leave} />;
+    const calls: string[] = [];
+    let end!: () => void;
+    const enter = (el: Element) => void calls.push(`enter ${el.localName}`);
+    const leave = (el: Element, leaving: boolean) => (calls.push(`leave ${el.localName} ${leaving}`), new Promise<void>((r) => (end = r)));
+    const ref = (el: Element) => void calls.push(`ref ${el.localName}`);
+    const ways: Record<string, () => any> = {
+      Card: () => <Card enter={enter} leave={leave} ref={ref}>x</Card>,
+      Titled: () => <Titled title="x" enter={enter} leave={leave} ref={ref} />,
+      Deep: () => <Deep enter={enter} leave={leave} ref={ref}>x</Deep>,
+      "Dynamic, a tag": () => <Dynamic component="p" enter={enter} leave={leave} ref={ref}>x</Dynamic>,
+      "Dynamic, a component": () => <Dynamic component={Card} enter={enter} leave={leave} ref={ref}>x</Dynamic>,
+    };
+    for (const [name, way] of Object.entries(ways)) {
+      const show = signal(false);
+      const root = mount(() => <div>{show.value && way()}</div>);
+      show.value = true;
+      await tick();
+      expect([name, html(root), calls.splice(0)]).toEqual([name, "<div><p>x</p></div>", ["ref p", "enter p"]]);
+      show.value = false;
+      await tick();
+      expect([name, html(root), calls.splice(0)]).toEqual([name, "<div><p data-leaving>x</p></div>", ["leave p true"]]);
+      end();
+      await tick();
+      expect([name, html(root)]).toEqual([name, "<div></div>"]);
+    }
+  });
+
+  test("a component that writes on its element the `enter` and `leave` it is given: each played once; with its own there, its own (#643)", async () => {
+    const calls: string[] = [];
+    const say = (what: string) => () => void calls.push(what);
+    const Hand = ({ enter, leave, ...rest }: any) => <p enter={enter} leave={leave} {...rest} />;
+    const Props = (p: any) => <p {...p} enter={p.enter} leave={p.leave} />;
+    const Own = (p: any) => <p enter={say("own enter")} leave={say("own leave")} {...p} />;
+    for (const [C, played] of [[Hand, ["enter", "leave"]], [Props, ["enter", "leave"]], [Own, ["own enter", "own leave"]]] as const) {
+      const show = signal(true);
+      mount(() => <div>{show.value && <C enter={say("enter")} leave={say("leave")} />}</div>);
+      await tick();
+      show.value = false;
+      await tick();
+      expect(calls.splice(0)).toEqual([...played]);
+    }
+  });
+
+  for (const mode of ["development", "production"])
+    test(`in an object spread on the element: not run, the element there and gone as any other, in ${mode} (#643)`, async () => {
+      const said: string[] = [];
+      const warn = console.warn;
+      const env = process.env.NODE_ENV;
+      console.warn = (m: string) => said.push(m);
+      process.env.NODE_ENV = mode;
+      try {
+        const calls: unknown[] = [];
+        const given = { title: "t", leave: (el: Element) => void calls.push(el.localName), enter: (el: Element) => void calls.push(el.localName) };
+        const Card = (p: any) => <p {...p} />;
+        const on = signal(true);
+        const n = signal(0);
+        for (const way of [() => <p {...given} />, () => <p {...(n.value > -1 ? given : {})} />, () => <Card {...given} />, () => <Card {...(n.value > -1 ? given : {})} />]) {
+          on.value = true;
+          const root = mount(() => <div>{on.value && way()}</div>);
+          await tick();
+          n.value++;
+          expect(html(root)).toBe('<div><p title="t"></p></div>');
+          on.value = false;
+          await tick();
+          expect(html(root)).toBe("<div></div>");
+        }
+        expect(calls).toEqual([]);
+      } finally {
+        console.warn = warn;
+        if (env === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = env;
+      }
+      if (mode === "production") expect(said).toEqual([]);
+      else expect(said[0]).toStartWith("fk: <p leave> does not animate: leave came in an object spread on it");
+    });
+
+  test("given to a component whose element has a `ref` of its own: played, and that `ref` called, whichever comes first (#643)", async () => {
+    const calls: string[] = [];
+    const say = (what: string) => () => void calls.push(what);
+    const own = say("own");
+    const n = signal(0);
+    const After = (p: any) => <p {...p} ref={own} />;
+    const Before = (p: any) => <p ref={own} {...p} />;
+    const LiveAfter = (p: any) => <p {...(n.value > -1 ? p : {})} ref={own} />;
+    const LiveBefore = (p: any) => <p ref={own} {...(n.value > -1 ? p : {})} />;
+    const TagAfter = (p: any) => <Dynamic component="p" {...p} ref={own} />;
+    const TagBefore = (p: any) => <Dynamic component="p" ref={own} {...p} />;
+    const ListAfter = (p: any) => <VirtualList each={[1]} rowHeight={10} height={10} {...p} ref={own}>{(i: any) => <i>{i}</i>}</VirtualList>;
+    const ListBefore = (p: any) => <VirtualList each={[1]} rowHeight={10} height={10} ref={own} {...p}>{(i: any) => <i>{i}</i>}</VirtualList>;
+    const all = { After, Before, LiveAfter, LiveBefore, TagAfter, TagBefore, ListAfter, ListBefore };
+    for (const [name, C] of Object.entries(all))
+      for (const given of [undefined, say("given")]) {
+        const show = signal(true);
+        mount(() => <div>{show.value && (given ? <C enter={say("enter")} leave={say("leave")} ref={given} /> : <C enter={say("enter")} leave={say("leave")} />)}</div>);
+        await tick();
+        show.value = false;
+        await tick();
+        // (of two refs on one element, the last wins, as any prop)
+        expect([name, given !== undefined, calls.splice(0)]).toEqual([name, given !== undefined, [name.endsWith("Before") && given ? "given" : "own", "enter", "leave"]]);
+      }
+  });
+
+  test("a component that takes the `ref` out and gives it itself, before the spread or after: tied all the same (#643)", async () => {
+    const calls: string[] = [];
+    const [enter, leave, given] = ["enter", "leave", "ref"].map((what) => () => void calls.push(what)) as [() => void, () => void, () => void];
+    const n = signal(0);
+    const Card = (p: any) => <p {...p} />;
+    const ways: Record<string, (p: any) => any> = {
+      before: ({ ref, ...rest }) => <p ref={ref} {...rest} />,
+      after: ({ ref, ...rest }) => <p {...rest} ref={ref} />,
+      "before, called by its own": ({ ref, ...rest }) => <p ref={(el: Element) => ref(el)} {...rest} />,
+      "before a live spread": ({ ref, ...rest }) => <p ref={ref} {...(n.value > -1 ? rest : {})} />,
+      "to a component": ({ ref, ...rest }) => <Card ref={ref} {...rest} />,
+      "to Dynamic": ({ ref, ...rest }) => <Dynamic component="p" ref={ref} {...rest} />,
+    };
+    for (const [name, Way] of Object.entries(ways)) {
+      const show = signal(true);
+      mount(() => <div>{show.value && <Way enter={enter} leave={leave} ref={given} />}</div>);
+      await tick();
+      show.value = false;
+      await tick();
+      expect([name, calls.splice(0)]).toEqual([name, ["ref", "enter", "leave"]]);
+    }
+  });
+
+  test("a component's own `enter` and `leave`, with another meaning: given to it as they are, through a spread and Dynamic too, on the server and as it hydrates; its own callbacks not called as an animation (#643)", async () => {
+    const calls: string[] = [];
+    const [enter, leave] = ["enter", "leave"].map((what) => () => void calls.push(what)) as [() => void, () => void];
+    const sections = '<section class="fade-in fade-out">a</section><section class="fade-in fade-out">b</section><section class="9h 17h">c</section><section class="9h 17h">d</section>';
+    const said: string[] = [];
+    const warn = console.warn;
+    console.warn = (m: string) => said.push(m);
+    try {
+      const markup = await serverRender("motion", (app) => app.Own({}));
+      expect(markup.replace(/<!--.*?-->/g, "")).toContain(sections);
+      for (const how of ["hydrated", "made"]) {
+        const show = signal(true);
+        const page = () => show.value && <ssrPage.Own enter={enter} leave={leave} />;
+        const root = document.createElement("div") as unknown as Element;
+        document.body.append(root as any);
+        let stop: () => void;
+        if (how === "hydrated") {
+          root.innerHTML = markup;
+          stop = hydrate(() => <ssrPage.Own enter={enter} leave={leave} />, root);
+        } else stop = render(page, root);
+        await tick();
+        expect([how, html(root).replace(/<!--.*?-->/g, "").includes(sections), calls.splice(0)]).toEqual([how, true, []]);
+        for (const id of ["door", "hall", "dynamic"]) {
+          const door = root.querySelector("#" + id) as any;
+          fire(door, "mouseenter");
+          fire(door, "mouseleave");
+          expect([how, id, calls.splice(0)]).toEqual([how, id, ["enter", "leave"]]);
+        }
+        show.value = false;
+        await tick();
+        expect([how, calls.splice(0)]).toEqual([how, []]);
+        stop();
+        root.remove();
+      }
+      expect(said).toEqual([]);
+    } finally {
+      console.warn = warn;
+    }
+  });
+
+  test("on the server: neither run nor written, however they are given (#643)", async () => {
+    expect((await serverRender("motion", (app) => app.App())).replace(/<!--.*?-->/g, "")).toBe(
+      '<main><section>a</section><section class="card">b</section><section class="card">c</section><section data-t="t">d</section><p>e</p><section class="card">f</section><p>g</p><section>h</section></main>',
+    );
+  });
+
+  test("`leave` alone given to a component, for an exit in its CSS (#643)", async () => {
+    const Card = (p: any) => <p {...p} />;
+    const show = signal(true);
+    pending = [];
+    const root = mount(() => <div>{show.value && <Card class="c" leave>x</Card>}</div>);
+    expect(html(root)).toBe('<div><p class="c">x</p></div>');
+    show.value = false;
+    await tick();
+    expect(html(root)).toBe('<div><p class="c" data-leaving>x</p></div>');
+    for (const done of pending) done();
+    await tick();
+    expect(html(root)).toBe("<div></div>");
+  });
+
   test("an Animation returned (Web Animations, a preset): fk waits for its finished", async () => {
     const show = signal(true);
     let end!: () => void;
@@ -327,16 +519,17 @@ describe.skipIf(!compiled)("enter", () => {
 });
 
 describe.skipIf(compiled)("enter and leave through the JSX runtime", () => {
-  test("not run, and said in development: the element's tag, the prop, the fix", () => {
+  test("not run, and said in development: the element's tag, the prop, the fix", async () => {
     const said: string[] = [];
     const warn = console.warn;
     console.warn = (m: string) => said.push(m);
     try {
       const root = mount(() => <p leave={() => null}>x</p>);
       expect(html(root)).toBe("<p>x</p>");
+      await tick();
     } finally {
       console.warn = warn;
     }
-    expect(said).toEqual(["fk: <p leave> went through the JSX runtime, not the compiler: its animation does not run. Build the module with fk's plugin (fk dev, fk build; in tests, its preload)"]);
+    expect(said).toEqual(["fk: <p leave> does not animate: leave came in an object spread on it, or through the JSX runtime. Write leave on the element or its component, in a module built with fk's plugin (fk dev, fk build; in tests, its preload)"]);
   });
 });
