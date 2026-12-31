@@ -121,6 +121,24 @@ export const later = (fn: () => void) =>
 export const across = (el: Element): [next: string, before: string] =>
   getComputedStyle(el).direction === "rtl" ? ["ArrowLeft", "ArrowRight"] : ["ArrowRight", "ArrowLeft"];
 
+/** On the screen, for all that is said by the CSS (`hidden`, `display: none`, `visibility: hidden`): what focus() does nothing on is not. */
+const drawn = (el: Element) => el.checkVisibility({ visibilityProperty: true });
+
+/**
+ * Whether a key can go to an item: not to one that is not drawn (#609), nor to one on its way out (its component is
+ * gone, #736), but for the one with the focus: the key goes on from it.
+ */
+export const reachable = (el: HTMLElement) => drawn(el) && (el.matches(":focus") || el.closest("[data-leaving]") === null);
+
+const css = (el: Element) => getComputedStyle(el);
+/** An element with no box of its own (`display: contents`, a row of a grid) is on the screen as what it is in. */
+const there = (el: Element | null): boolean => el !== null && (drawn(el) || (css(el).display === "contents" && there(el.parentElement)));
+/** Of these, those on the screen; none (what holds them is not drawn, yet: a list shown once one is active), those not hidden by themselves. */
+export const seen = <T extends Element>(all: T[]): T[] => {
+  const on = all.filter(there);
+  return on.length > 0 ? on : all.filter((el) => css(el).display !== "none" && css(el).visibility === css(el.parentElement!).visibility);
+};
+
 /** A button that submits no form, unless its type is written. */
 export const plain = (b: Element) => b.hasAttribute("type") || b.setAttribute("type", "button");
 

@@ -232,7 +232,7 @@ export default () => {
 
       <h3>A tab disabled</h3>
       <p>
-        <code>disabled</code> on the button, as HTML has it: it cannot be clicked, and the arrow keys skip it.
+        <code>disabled</code> on the button, as HTML has it: it cannot be clicked, and the arrow keys skip it, as one that is <code>hidden</code>.
       </p>
       <Demo state={`step.value = ${JSON.stringify(step.value)}`}>
         <div class="settings">

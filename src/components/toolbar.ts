@@ -3,7 +3,7 @@
 // arrow keys (↑ ↓ with aria-orientation="vertical"), Home and End move the focus between them. A text
 // field or a select in it needs those keys: it is a stop of its own. No
 // signal: a toolbar has no state of its own, its buttons have theirs (`toggle`, `opens`).
-import { across, tied } from "./shared";
+import { across, reachable, tied } from "./shared";
 
 const CONTROLS = "button,input,a[href],[tabindex]";
 /** Its arrows are its own (the caret, a select's options): Tab goes to it and out of it, or no key would (#716). */
@@ -17,20 +17,24 @@ export function $toolbar(bar: HTMLElement) {
     [...bar.querySelectorAll<HTMLElement>(CONTROLS)].filter(
       (c) => !c.matches(`:disabled,${FIELD}`) && c.parentElement!.closest("[role=toolbar],dialog,[popover],[role=menu],[role=listbox],[role=tablist]") === bar,
     );
-  // the one in the Tab order: the given one, else the one that was (still there), else the first
+  // the one in the Tab order: the given one, else the one that was (still there), else the first; one drawn, if the bar is
   let at: HTMLElement | undefined;
   const rove = (to?: HTMLElement) => {
     const all = own();
-    at = to ?? (at !== undefined && all.includes(at) ? at : all[0]);
+    const seen = all.filter(reachable);
+    const from = seen.length > 0 ? seen : all;
+    at = to ?? (at !== undefined && from.includes(at) ? at : from[0]);
     for (const c of all) c.tabIndex = c === at ? 0 : -1;
   };
   // once its controls are in the page, and again as they change: one added or gone, one disabled (an
   // Undo once used: the one in the Tab order, Tab would skip the toolbar) or enabled again (#99)
   queueMicrotask(() => rove());
-  new MutationObserver(() => rove()).observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+  new MutationObserver(() => rove()).observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden"] });
+  // drawn at last (in a tab's panel), or with less room, where the CSS leaves a control out (#609)
+  new ResizeObserver(() => rove()).observe(bar);
   bar.addEventListener("focusin", (e) => own().includes(e.target as HTMLElement) && rove(e.target as HTMLElement));
   bar.addEventListener("keydown", (e) => {
-    const all = own();
+    const all = own().filter(reachable);
     const i = all.indexOf(e.target as HTMLElement);
     if (i < 0) return;
     const n = all.length;

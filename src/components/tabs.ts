@@ -3,7 +3,7 @@
 // aria-selected, aria-controls, the panels' `hidden`, one tab in the Tab order and the arrow keys.
 import { decodedHash } from "../elements";
 import { effect, onCleanup } from "../reactive";
-import { across, click, idOf, keyed, listsOf, now, plain, tied, type State } from "./shared";
+import { across, click, idOf, keyed, listsOf, now, plain, reachable, tied, type State } from "./shared";
 
 /** Per signal, per value: its tab and its panel, to tie together (aria-controls, aria-labelledby). */
 const pairs = new WeakMap<object, Map<unknown, [Element?, Element?]>>();
@@ -40,7 +40,7 @@ function keys(e: KeyboardEvent) {
   const tab = e.currentTarget as HTMLElement;
   const list = tab.closest("[role=tablist]");
   if (list === null) return;
-  const tabs = [...list.querySelectorAll<HTMLElement>("[role=tab]")].filter((t) => t.closest("[role=tablist]") === list && !t.matches(":disabled"));
+  const tabs = [...list.querySelectorAll<HTMLElement>("[role=tab]")].filter((t) => t.closest("[role=tablist]") === list && !t.matches(":disabled") && reachable(t));
   const n = tabs.length;
   const [next, before] = list.getAttribute("aria-orientation") === "vertical" ? ["ArrowDown", "ArrowUp"] : across(list);
   let i = tabs.indexOf(tab);
@@ -62,7 +62,9 @@ const tabsOf = (s: State) => [...(pairs.get(s)?.values() ?? [])].map((p) => p[0]
 
 /** Signals whose tabs are looked at in the next microtask (once each: a list of n tabs made, n calls). */
 const due = new Set<State>();
-/** The signal's one tab in the Tab order: the selected one; disabled, or with none selected (none yet, or its tab gone), the first on the page not disabled. */
+/** Not hidden itself (#609), whether its list is on the screen by now or not. */
+const shown = (t: Element) => getComputedStyle(t).display !== "none";
+/** The signal's one tab in the Tab order: the selected one; disabled or hidden, or with none selected (none yet, or its tab gone), the first on the page that is neither. */
 const reach = (s: State) =>
   due.has(s) ||
   (due.add(s),
@@ -71,7 +73,7 @@ const reach = (s: State) =>
     const tabs = tabsOf(s);
     const on = tabs.filter((t) => !t.disabled);
     if (on.length === 0) return;
-    const at = on.find((t) => t.getAttribute("aria-selected") === "true") ?? [...(on[0]!.getRootNode() as ParentNode).querySelectorAll<HTMLButtonElement>("[role=tab]")].find((t) => on.includes(t)) ?? on[0];
+    const at = on.find((t) => t.getAttribute("aria-selected") === "true" && shown(t)) ?? [...(on[0]!.getRootNode() as ParentNode).querySelectorAll<HTMLButtonElement>("[role=tab]")].find((t) => on.includes(t) && shown(t)) ?? on[0];
     for (const t of tabs) t.tabIndex = t === at ? 0 : -1;
   }));
 
@@ -94,8 +96,8 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
     b.tabIndex = selected ? 0 : -1;
     reach(s);
   });
-  // disabled or enabled again (as a toolbar's controls, #99)
-  new MutationObserver(() => reach(s)).observe(b, { attributes: true, attributeFilter: ["disabled"] });
+  // disabled or enabled again (as a toolbar's controls, #99), hidden or shown again (#609)
+  new MutationObserver(() => reach(s)).observe(b, { attributes: true, attributeFilter: ["disabled", "hidden"] });
   onCleanup(() => reach(s));
 }
 

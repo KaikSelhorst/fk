@@ -6,7 +6,7 @@
 // the active one into view.
 import type { Asked } from "./popup";
 import { effect, onCleanup } from "../reactive";
-import { across, click, idOf, keyed, later, listsOf, now, tied, unsent, type State } from "./shared";
+import { across, click, idOf, keyed, later, listsOf, now, seen, tied, unsent, type State } from "./shared";
 
 type Option = HTMLElement & { $v?: unknown };
 /** Per signal: its input (a combobox's) or its listbox, its list, its options by value, and how one is chosen (a listbox's). */
@@ -64,8 +64,8 @@ export function $combobox(input: HTMLInputElement, s: State) {
 /** An option not to choose: `aria-disabled`, or a <button> with `disabled`. */
 const disabled = (o: Option) => o.matches(":disabled,[aria-disabled=true]");
 
-/** The options of a list a key can move to: in the page's order, those not disabled. */
-const enabled = (list: HTMLElement) => [...list.querySelectorAll<Option>("[role=option]")].filter((o) => "$v" in o && !disabled(o));
+/** The options of a list a key can move to: in the page's order, those not disabled, nor left out by the CSS (#609), nor on their way out (#736). */
+const enabled = (list: HTMLElement) => seen([...list.querySelectorAll<Option>("[role=option]:not([data-leaving],[data-leaving] *)")].filter((o) => "$v" in o && !disabled(o)));
 
 /** Where a disabled option is among those a key moves to: the index a step down (or up) goes on from. */
 function around(list: HTMLElement, all: Option[], o: Option, down: boolean) {

@@ -4,7 +4,7 @@
 // open, ← → (in it, where no submenu takes them) and the pointer go to the next item's menu. No
 // signal: a menubar has no state of its own, its menus have theirs.
 import { open } from "./menu";
-import { across, tied } from "./shared";
+import { across, reachable, tied } from "./shared";
 
 type Item = HTMLButtonElement & { popoverTargetElement: HTMLElement | null };
 
@@ -16,11 +16,15 @@ export function $menubar(bar: HTMLElement) {
   let at: HTMLElement | undefined;
   const rove = (to?: HTMLElement) => {
     const all = own();
-    at = to ?? (at !== undefined && all.includes(at as Item) ? at : all[0]);
+    const seen = all.filter(reachable);
+    const from = seen.length > 0 ? seen : all;
+    at = to ?? (at !== undefined && from.includes(at as Item) ? at : from[0]);
     for (const i of all) (i.tabIndex = i === at ? 0 : -1), i.hasAttribute("role") || i.setAttribute("role", "menuitem");
   };
   queueMicrotask(() => rove());
-  new MutationObserver(() => rove()).observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+  new MutationObserver(() => rove()).observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden"] });
+  // (as a toolbar's, #609)
+  new ResizeObserver(() => rove()).observe(bar);
   bar.addEventListener("focusin", (e) => own().includes(e.target as Item) && rove(e.target as HTMLElement));
   /** The item whose menu is open, if one is (not closing: its exit playing). */
   const opened = () => own().find((i) => i.popoverTargetElement?.matches(open));
@@ -33,7 +37,7 @@ export function $menubar(bar: HTMLElement) {
   };
   bar.addEventListener("keydown", (e) => {
     if (e.defaultPrevented) return;
-    const all = own();
+    const all = own().filter(reachable);
     const n = all.length;
     const k = e.key;
     const t = e.target as Element;

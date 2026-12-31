@@ -110,7 +110,7 @@ export default () => {
         <li>
           <b>Its controls</b>: buttons, links, checkboxes, anything with <code>tabindex</code>; not those disabled, nor those of a dialog, a
           popover, a menu or a list inside it (their keys are theirs). Controls added later join it; the one in the Tab order, once disabled (an Undo
-          used), gives its stop to the next.
+          used) or <code>hidden</code>, gives its stop to the next.
         </li>
         <li>
           <b>A text field or a select</b> in it is a stop of its own in the Tab order: it needs the arrow keys (the caret, its options), so{" "}
