@@ -2520,6 +2520,43 @@ export function Suspense(props: { fallback?: any; children?: any }) {
   return out;
 }
 
+/** Whether a Suspense took out of the page something scrolled (see scrolls). */
+let anyPlaced: true | undefined;
+
+/**
+ * Notes what is scrolled in the nodes `from` to `to`, as a Suspense takes them out of the page: there the browser puts
+ * it at its top, for good and with no event (a virtual list drew its rows where it was, out of view). `back`: puts it
+ * where it was, once they are in the page again (not yet, in a Suspense around that waits too: as that one is) (#752).
+ */
+function scrolls(from: Node, to: Node, back?: true) {
+  if (!from.isConnected || (back && !anyPlaced)) return;
+  const see = (e: any) => (back ? e.$at?.() : (e.scrollTop || e.scrollLeft) && placed(e));
+  for (let n: Node | null = from; n !== null; n = n === to ? null : n.nextSibling)
+    if (n.nodeType === 1) see(n), (n as Element).querySelectorAll("*").forEach(see);
+}
+
+/**
+ * `e`, about to be out of the page: its place is kept, and is what the app reads and sets on it meanwhile. An effect of
+ * the app's that puts it at its top as something changes runs after the Suspense, when that would do nothing.
+ */
+function placed(e: any) {
+  const at: ScrollToOptions = { top: e.scrollTop, left: e.scrollLeft };
+  // in the page (put back by the Suspense, or by a branch of the app's): the browser's own again
+  const free = () => e.isConnected && ["scrollTop", "scrollLeft", "scrollTo", "scroll", "$at"].every((k) => delete e[k]);
+  const own = (name: string, k: "top" | "left") =>
+    Object.defineProperty(e, name, { configurable: true, get: () => (free() ? e[name] : at[k]), set: (v) => void (free() ? (e[name] = v) : (at[k] = v)) });
+  own("scrollTop", "top");
+  own("scrollLeft", "left");
+  e.scrollTo = e.scroll = (x: any, y: number) => void (free() ? e.scrollTo(x, y) : Object.assign(at, typeof x === "object" ? x : { left: x, top: y }));
+  e.$at = () => {
+    if (!free()) return;
+    e.scrollTo({ ...at, behavior: "instant" });
+    // at its top now: no event tells it, the browser put it there before
+    if (!e.scrollTop && !e.scrollLeft) e.dispatchEvent(new Event("scroll"));
+  };
+  anyPlaced = true;
+}
+
 function suspense(props: { fallback?: any; children?: any }, b: Boundary) {
   // a fixed first node: whatever contains the boundary (a region, a list row)
   // keeps a reference to its first node, which must not be the fallback or
@@ -2561,6 +2598,7 @@ function suspense(props: { fallback?: any; children?: any }, b: Boundary) {
     if (waiting) {
       // keep the content (and its bindings) aside until the boundary is ready
       if (shown === true) {
+        scrolls(start, stop);
         for (let n: Node = start; ; ) {
           const next = n.nextSibling!;
           content.appendChild(n);
@@ -2572,6 +2610,7 @@ function suspense(props: { fallback?: any; children?: any }, b: Boundary) {
     } else {
       if (shown === false) fallback.hide(p);
       p.insertBefore(content, end);
+      scrolls(start, stop, true);
     }
     shown = !waiting;
   });
@@ -2666,6 +2705,7 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
   let at: Node = content;
   const place = (target: Node) => {
     if (target === at) return;
+    scrolls(only ?? start!, only ?? end!);
     at = target;
     $listenIn(target);
     if (only !== null) target.appendChild(only);
@@ -2676,6 +2716,7 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
         if (n === end) break;
         n = next!;
       }
+    scrolls(only ?? start!, only ?? end!, true);
   };
   const b = readContext(SuspenseContext);
   if (b === null && d?.get === undefined && !isSignal(m0)) place(first);
