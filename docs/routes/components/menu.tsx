@@ -165,11 +165,22 @@ export default () => {
           on any element: a <a href="/components/popover">popover</a> with the menu's role and keys.
         </li>
         <li>
-          <b>Its items</b> are the buttons and links in it (not those of a menu inside it), and any element with a <code>menuitem</code>{" "}
+          <b>Its items</b> are the buttons and links in it (not those of a menu or a dialog inside it), and any element with a <code>menuitem</code>{" "}
           role you wrote. Items added while it is open are items too.
         </li>
         <li>
+          <b>
+            A <a href="/components/dialog">dialog</a>
+          </b>{" "}
+          written in the menu beside the item that <code>opens</code> it (the two in one component): the menu stays open under it, and closes
+          with it. One that opens later, once something has loaded, goes outside the menu, which is closed by then and hides what is in it.
+        </li>
+        <li>
           <b>An item chosen</b> closes the menu; a checkbox item stays, so several can be checked in a row.
+        </li>
+        <li>
+          <b>In a form</b>, an item does not send it: it gets <code>type="button"</code>, unless it has a <code>type</code>, a{" "}
+          <code>name</code>, a <code>form</code> or a <code>formaction</code>, or a form of its own in the menu.
         </li>
       </ul>
 
@@ -386,10 +397,10 @@ export default () => {
           [<code>toggle</code>, "an item", "a signal", <>a checkbox item (see <a href="/components/toggle">Toggle</a>)</>],
           [<code>value</code>, <code>menu</code>, "any value, read once", "which menu, of several on one signal"],
           [<code>role="menubar"</code>, "any element", "", "a menubar: its buttons one Tab stop, ← → between them, ↓ opening their menus"],
-          [<code>contextmenu</code>, "any element", "a signal", "a right click, a long press or the ContextMenu key in it opens the menu of the same signal, where the pointer is"],
+          [<code>contextmenu</code>, "any element", "a signal", "a right click, a long press or the ContextMenu key in it opens the menu of the same signal, where the pointer is. A field keeps its value"],
         ]}
       />
-      <Cost bytes="3,024 (the popover's included; a menubar +392, a context menu +421)" />
+      <Cost bytes="3,021 (the popover's included; a menubar +396, a context menu +423)" />
 
       <h2>Not included</h2>
       <ul class="points">

@@ -461,7 +461,7 @@ async function cssModuleNames(code: string, path: string): Promise<string> {
 const PRAGMA = /@jsxImportSource\s+(\S+)/;
 
 /** A read of the environment: `process.env`, `import.meta.env` or `Bun.env`, and the name read (`.NAME` or `["NAME"]`), if any. */
-const ENV_READ = /(?<![\w$\u0080-\uffff.])(process\s*\.\s*env|import\s*\.\s*meta\s*\.\s*env|Bun\s*\.\s*env)\b(?:\s*\.\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)|\s*(\[))?/g;
+const ENV_READ = /(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)(process\s*\.\s*env|import\s*\.\s*meta\s*\.\s*env|Bun\s*\.\s*env)\b(?:\s*\.\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)|\s*(\[))?/g;
 
 /**
  * `process.env.PUBLIC_NAME` of a variable that is not set, as `undefined`
@@ -471,7 +471,7 @@ const ENV_READ = /(?<![\w$\u0080-\uffff.])(process\s*\.\s*env|import\s*\.\s*meta
  */
 function unsetPublicEnv(code: string, jsx: boolean): string {
   if (!/\bPUBLIC_/.test(code)) return code;
-  const reads = [...mask(code, jsx).matchAll(/(?<![\w$\u0080-\uffff.])process\s*\.\s*env\s*\.\s*(PUBLIC_[\w$\u0080-\uffff]*)/g)].filter((m) => process.env[m[1]!] === undefined);
+  const reads = [...mask(code, jsx).matchAll(/(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)process\s*\.\s*env\s*\.\s*(PUBLIC_[\w$\u0080-\uffff]*)/g)].filter((m) => process.env[m[1]!] === undefined);
   for (let i = reads.length - 1; i >= 0; i--) {
     const m = reads[i]!;
     code = code.slice(0, m.index) + "undefined" + code.slice(m.index + m[0].length);

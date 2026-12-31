@@ -509,11 +509,11 @@ export class Scanner {
     }
     const named = (n: string) => n.replace(/\$/g, "\\$");
     const reads = [...[...this.propsNames, ...this.stores, "props"].map(named), "_\\$p\\d*"].join("|");
-    if (/\.value\b/.test(row) || new RegExp(`(?<![\\w$\\u0080-\\uffff.])(?:${reads})\\s*[.?[]`).test(row)) return null;
+    if (/\.value\b/.test(row) || new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)(?:${reads})\\s*[.?[]`).test(row)) return null;
     // a store's item is live itself: read outside the row's JSX, or taken apart in its parameter, it would be read once
     if (held) {
       const item = /^\s*(?:async\s+)?\(?\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)/.exec(made)?.[1];
-      if (item === undefined || new RegExp(`(?<![\\w$\\u0080-\\uffff.])${named(item)}(?![\\w$\\u0080-\\uffff])`).test(row)) return null;
+      if (item === undefined || new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)${named(item)}(?![\\w$\\u0080-\\uffff])`).test(row)) return null;
     }
     this.codegen.uses();
     // `items?.map(…)`: the `?` of its `?.` left out, no list rendering nothing
@@ -552,7 +552,7 @@ export class Scanner {
     while (k >= 0 && /\s/.test(s[k]!)) k--;
     if (s.slice(k - 1, k + 1) !== "if" || /[\w$\u0080-\uffff]/.test(s[k - 2] ?? "")) return;
     const test = s.slice(open + 1, j);
-    const props = b.props !== null && !PARAM.test(b.props) && b.who !== "a row's function" ? new RegExp(`(?<![\\w$\\u0080-\\uffff.])${b.props.replace(/\$/g, "\\$")}\\s*(?:\\.|\\?\\.|\\[)`) : null;
+    const props = b.props !== null && !PARAM.test(b.props) && b.who !== "a row's function" ? new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)${b.props.replace(/\$/g, "\\$")}\\s*(?:\\.|\\?\\.|\\[)`) : null;
     if (!/\.value\b/.test(test) && !props?.test(test)) return;
     b.warned = true;
     const line = s.slice(0, at).split("\n").length;

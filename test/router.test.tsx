@@ -1,6 +1,6 @@
 import { container, document, fire, history, lost, window } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { ErrorBoundary, For, lazy, onCleanup, render, signal, Suspense, type Children } from "fk";
+import { ErrorBoundary, For, hydrate, lazy, onCleanup, render, signal, Suspense, type Children } from "fk";
 import { href, Navigate, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
 import { remote } from "../src/fn";
 import { layoutTypes, otherDocuments, viewTransitions } from "../src/router";
@@ -1417,6 +1417,125 @@ describe("view transitions", () => {
     navigate("/about");
     await tick();
     expect(html(root)).toBe("<p>about</p>");
+  });
+});
+
+// (leave is the compiler's)
+describe.skipIf(!compiled)("a page's elements written with leave (#637)", () => {
+  const out: string[] = [];
+  let end: () => void = () => {};
+  const leave = (el: Element) => (out.push(el.textContent!), new Promise<void>((r) => (end = r)));
+  beforeEach(() => void (out.length = 0));
+  const tick = () => new Promise((r) => setTimeout(r));
+  const [saved, open] = [signal(true), signal(true)];
+  beforeEach(() => void (saved.value = open.value = true));
+  const Root = () => <main leave={leave}>A</main>;
+  const Fragment = () => (
+    <>
+      <h1>B</h1>
+      {saved.value && <p leave={leave}>Saved</p>}
+    </>
+  );
+  const Layout = ({ children }: { children?: Children }) => (
+    <>
+      <nav leave={leave}>nav</nav>
+      <ErrorBoundary fallback={<p>failed</p>}>{open.value ? children : <b leave={leave}>hidden</b>}</ErrorBoundary>
+    </>
+  );
+  const app = () => (
+    <Router>
+      <Route path="/" component={Home} />
+      <Route path="/a" component={Root} />
+      <Route path="/b" component={Fragment} />
+      <Route path="/in" component={Layout}>
+        <Route path="/a" component={Root} />
+        <Route path="/b" component={Fragment} />
+        <Route path="/c" component={About} />
+        <Route path="/g">
+          <Route path="/a" component={Root} />
+          <Route path="/b" component={Fragment} />
+        </Route>
+      </Route>
+      <Route path="/plain" component={({ children }: { children?: Children }) => <main>{children}</main>}>
+        <Route path="/a" component={Root} />
+        <Route path="/b" component={Fragment} />
+      </Route>
+      <Route path="/x">
+        <Route path="/a" component={Root} />
+        <Route path="/b" component={Fragment} />
+      </Route>
+      <Route path="/y">
+        <Route path="/a" component={Root} />
+      </Route>
+    </Router>
+  );
+
+  test("another page, or none, in its place: they go with it at once", async () => {
+    const root = mount(app);
+    for (const [from, page, to, next] of [
+      ["/a", "<main>A</main>", "/", "<p>home</p>"],
+      ["/b", "<h1>B</h1><p>Saved</p>", "/a", "<main>A</main>"],
+      ["/a", "<main>A</main>", "/nowhere", ""],
+      ["/in/a", "<nav>nav</nav><main>A</main>", "/in/b", "<nav>nav</nav><h1>B</h1><p>Saved</p>"],
+      ["/in/b", "<nav>nav</nav><h1>B</h1><p>Saved</p>", "/in/c", "<nav>nav</nav><p>about</p>"],
+      ["/in/b", "<nav>nav</nav><h1>B</h1><p>Saved</p>", "/", "<p>home</p>"],
+      ["/plain/a", "<main><main>A</main></main>", "/plain/b", "<main><h1>B</h1><p>Saved</p></main>"],
+      ["/plain/b", "<main><h1>B</h1><p>Saved</p></main>", "/plain/nowhere", ""],
+      // (a route with no component groups its pages)
+      ["/x/a", "<main>A</main>", "/x/b", "<h1>B</h1><p>Saved</p>"],
+      ["/x/b", "<h1>B</h1><p>Saved</p>", "/y/a", "<main>A</main>"],
+      ["/in/g/a", "<nav>nav</nav><main>A</main>", "/in/g/b", "<nav>nav</nav><h1>B</h1><p>Saved</p>"],
+      ["/in/g/b", "<nav>nav</nav><h1>B</h1><p>Saved</p>", "/in/a", "<nav>nav</nav><main>A</main>"],
+      ["/in/a", "<nav>nav</nav><main>A</main>", "/in/g/b", "<nav>nav</nav><h1>B</h1><p>Saved</p>"],
+    ] as const) {
+      navigate(from);
+      expect([from, html(root)]).toEqual([from, page]);
+      navigate(to);
+      expect([from, to, html(root)]).toEqual([from, to, next]);
+      await tick();
+      expect([from, to, html(root), out]).toEqual([from, to, next, []]);
+    }
+  });
+
+  test("the first page, the server's: the same", async () => {
+    navigate("/a", { replace: true });
+    const root = container();
+    root.innerHTML = "<!--[--><main>A</main><!---->";
+    const main = root.querySelector("main");
+    unmount = hydrate(app, root);
+    expect(root.querySelector("main")).toBe(main);
+    navigate("/");
+    expect([root.querySelector("main"), root.textContent, out]).toEqual([null, "home", []]);
+  });
+
+  test("a branch in a page, or one that hides it, is waited for as ever", async () => {
+    const root = mount(app);
+    navigate("/b");
+    saved.value = false;
+    await tick();
+    expect([html(root), out]).toEqual(['<h1>B</h1><p data-leaving>Saved</p>', ["Saved"]]);
+    end();
+    await tick();
+    expect(html(root)).toBe("<h1>B</h1>");
+    // a layout's branch in the place of its page (<Login />), and the page again; the same under a route with no component
+    for (const path of ["/in/a", "/in/g/a"]) {
+      navigate(path);
+      out.length = 0;
+      open.value = false;
+      await tick();
+      expect([path, html(root), out]).toEqual([path, "<nav>nav</nav><main data-leaving>A</main><b>hidden</b>", ["A"]]);
+      end();
+      await tick();
+      expect([path, html(root)]).toEqual([path, "<nav>nav</nav><b>hidden</b>"]);
+      open.value = true;
+      await tick();
+      expect([path, html(root), out]).toEqual([path, "<nav>nav</nav><b data-leaving>hidden</b><main>A</main>", ["A", "hidden"]]);
+      end();
+      await tick();
+      expect([path, html(root)]).toEqual([path, "<nav>nav</nav><main>A</main>"]);
+    }
+    navigate("/in/c");
+    expect([html(root), out.length]).toEqual(["<nav>nav</nav><p>about</p>", 2]);
   });
 });
 

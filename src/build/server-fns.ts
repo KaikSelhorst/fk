@@ -290,7 +290,7 @@ export function serverName(code: string, masked: string): string | null {
 export function checkNamespace(code: string, masked: string, file: string): void {
   for (const m of masked.matchAll(/\bimport\s*\*\s*as\s+([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*from\s*(["'])/g)) {
     if (literal(code, m.index! + m[0].length - 1) !== "fk/routes") continue;
-    const use = new RegExp(`(?<![\\w$\\u0080-\\uffff.])${m[1]!.replace(/\$/g, "\\$")}\\s*\\.\\s*server\\b`).exec(masked);
+    const use = new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)${m[1]!.replace(/\$/g, "\\$")}\\s*\\.\\s*server\\b`).exec(masked);
     if (use !== null)
       throw new ServerFnError(
         `${file}:${lineOf(masked, use.index)}: server is used through \`import * as ${m[1]}\`: import it by name (\`import { server } from "fk/routes"\`), ` +
@@ -321,7 +321,7 @@ export class ServerFnError extends Error {}
 export function findServerCalls(masked: string, local: string, file: string): ServerCall[] {
   const s = masked;
   const calls: ServerCall[] = [];
-  const word = new RegExp(`(?<![\\w$\\u0080-\\uffff.])${local.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g");
+  const word = new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)${local.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g");
   // the bracket depth at each position, counted once
   const depthAt = new Int32Array(s.length + 1);
   let d = 0;

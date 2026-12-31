@@ -152,14 +152,16 @@ export default () => {
           <b>
             <code>tabpanel</code>
           </b>{" "}
-          on any element: shown while its tab is selected, <code>hidden</code> otherwise.
+          on any element: shown while its tab is selected, <code>hidden</code> otherwise. A link to what is in it (
+          <code>href="#api-keys"</code>), or the page opened at that address, selects its tab.
         </li>
         <li>
           <b>
             <code>value</code>
           </b>{" "}
-          ties a tab to its panel, and is what the signal holds: a name, an id, the item itself. It is read once, so it says what the tab
-          stands for, never a position (a row's index read from a signal is a build error).
+          ties a tab to its panel, and is what the signal holds: a name, an id, or the item itself while it is the same object. They are
+          compared with <code>===</code>, and items loaded again are new objects: give their id, or no tab is selected once they come. It is
+          read once, so it says what the tab stands for, never a position (a row's index read from a signal is a build error).
         </li>
         <li>
           <b>The list</b> is the element that holds all of a signal's tabs, given <code>role="tablist"</code>. Write the role yourself on
@@ -355,7 +357,7 @@ export default () => {
         rows={[
           [<code>tab</code>, <code>{"<button>"}</code>, "a signal", "selected while the signal holds its value; a click and the arrows set it"],
           [<code>tabpanel</code>, "any element", "a signal", "shown while the signal holds its value"],
-          [<code>value</code>, "both", "any value, read once", "what the tab and its panel stand for"],
+          [<code>value</code>, "both", "any value, read once", "what the tab and its panel stand for, compared with ==="],
           [<code>aria-orientation</code>, "the list", <code>"vertical"</code>, "↑ ↓ instead of ← →"],
           [<code>data-activation</code>, "the list", <code>"manual"</code>, "the arrows move the focus only; Enter or Space selects (the APG's manual activation). On a tab, a build error says where it goes"],
           [<code>role="tablist"</code>, "any element", "", "that element is the list, instead of the one holding the tabs"],

@@ -37,7 +37,7 @@ function withoutDefaults(m: string): string {
 }
 
 /** What the build writes the value of. */
-export const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
+export const WRITTEN = /(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
 /** What only a server has. */
 export const SERVER = ["process", "Bun", "Buffer", "global", "setImmediate", "clearImmediate", "HTMLRewriter", "BuildMessage", "ResolveMessage", "__dirname", "__filename"];
 /** Whether a module is one only a server has. */
@@ -48,7 +48,7 @@ const NAME = /^[\w$\u0080-\uffff]+$/;
 /** Calls that give a value, and do nothing else. */
 const GIVES = /(?<![\w$\u0080-\uffff.])(?:Number|String|Boolean|BigInt|parseInt|parseFloat|Math\s*\.\s*\w+)\s*(?=\()/g;
 /** A call that may do something: not a member's (`TABLES.join()`), nor one that makes a value. */
-export const DOES = /(?<![\w$\u0080-\uffff.])(?!(?:Number|String|Boolean|BigInt|parseInt|parseFloat|Array|Object|Set|Map|Date|RegExp|URL|function|async|if|for|while|switch|catch|return|typeof|await|void|as)(?![\w$\u0080-\uffff]))[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*\s*(?:\?\.\s*)?\(/;
+export const DOES = /(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)(?!(?:Number|String|Boolean|BigInt|parseInt|parseFloat|Array|Object|Set|Map|Date|RegExp|URL|function|async|if|for|while|switch|catch|return|typeof|await|void|as)(?![\w$\u0080-\uffff]))[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*\s*(?:\?\.\s*)?\(/;
 /** What a text, a number or a yes or no is not made with: an object, a list, a function, a call, a member, a write. */
 const MORE = /[[{]|=>|(?<![\w$\u0080-\uffff.])(?:new|function|class|await|yield|import|delete|this)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff)\]"'`]\s*(?:\?\.\s*)?\(|[\w$\u0080-\uffff)\]]\s*`|\.\s*[A-Za-z_$\u0080-\uffff#]|\+\+|--|(?<![=!<>])=(?!=)/;
 const MEMBERS = "(?:\\s*(?:\\?\\.|\\.)\\s*[\\w$\\u0080-\\uffff]+|\\s*(?:\\?\\.\\s*)?\\[[^\\]]*\\])";
@@ -61,7 +61,7 @@ export const ACTS = /(?<![\w$\u0080-\uffff.])(?:new|delete|import|await|yield)(?
 /** What reads as one, and is not: an error, a new name's `=`, a method's or a function's own name, `if (`, a function called at once. */
 const NO_ACT = /(?<![\w$\u0080-\uffff.])(?:throw(?![\w$\u0080-\uffff])[^;]*;?|(?:const|let|var)\s+[\w$\u0080-\uffff]+\s*=(?!=)|(?:(?:async\s+)?function\s*\*?\s*[\w$\u0080-\uffff]*|if|for|while|switch|catch|return|typeof|void|async)\s*(?=\()|[\w$\u0080-\uffff]+\s*(?=\([^()]*\)\s*\{))|(?<=\})\s*\)\s*(?=\()/g;
 /** A call of a name, or of a member of it (or of what `new Name()` gives). */
-const CALL = /(?<![\w$\u0080-\uffff.])(?:new\s+)?([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)(?:(?<=\bnew\s+[\w$\u0080-\uffff]+)\s*\([^()]*\)(?=\s*\.))?(?:\s*\.\s*[\w$\u0080-\uffff]+)?\s*(?=\()/g;
+const CALL = /(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)(?:new\s+)?([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)(?:(?<=\bnew\s+[\w$\u0080-\uffff]+)\s*\([^()]*\)(?=\s*\.))?(?:\s*\.\s*[\w$\u0080-\uffff]+)?\s*(?=\()/g;
 /** A masked code without what is inside its brackets. */
 const flat = (t: string) => {
   let [r, depth] = ["", 0];
@@ -223,9 +223,9 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
   const written = (k: number) => {
     let r = writes.get(k);
     if (r === undefined) {
-      const name = `(?<![\\w$\\u0080-\\uffff.])(?:${items[k]!.names.map((n) => n.replace(/\$/g, "\\$")).join("|")})(?![\\w$\\u0080-\\uffff])`;
+      const name = `(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)(?:${items[k]!.names.map((n) => n.replace(/\$/g, "\\$")).join("|")})(?![\\w$\\u0080-\\uffff])`;
       const at = `${name}(?:\\s*as\\s+any\\s*\\))?`;
-      writes.set(k, (r = new RegExp(`${at}${MEMBERS}+\\s*(?:=(?![=>])|\\+\\+|--|(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)=)|${at}${MEMBERS}*\\s*\\??\\.\\s*(?:${WRITES})\\s*\\(|(?:\\+\\+|--|(?<![\\w$\\u0080-\\uffff.])delete)\\s*\\(*${name}|(?<![\\w$\\u0080-\\uffff.])(?:Object|Reflect)\\s*\\.\\s*(?:assign|definePropert(?:y|ies)|setPrototypeOf|set)\\s*\\(\\s*\\(*${name}`).test(m)));
+      writes.set(k, (r = new RegExp(`${at}${MEMBERS}+\\s*(?:=(?![=>])|\\+\\+|--|(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)=)|${at}${MEMBERS}*\\s*\\??\\.\\s*(?:${WRITES})\\s*\\(|(?:\\+\\+|--|(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)delete)\\s*\\(*${name}|(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)(?:Object|Reflect)\\s*\\.\\s*(?:assign|definePropert(?:y|ies)|setPrototypeOf|set)\\s*\\(\\s*\\(*${name}`).test(m)));
     }
     return r;
   };

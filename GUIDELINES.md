@@ -202,7 +202,9 @@ not a new pattern.
    (formats pressed together, toasts, sections open together), off out of
    it. The value is read once, so it is what the element stands for (the
    item, its id), never a position: one read from a signal is a build
-   error.
+   error. An element has one, for all of its components. A field's own (an
+   `<input>`'s, a `<button name>`'s) stays the field's with what only goes
+   beside it, `shows` and `contextmenu`, as with a `combobox`.
 5. **Styled by the state HTML and ARIA already have.** `[open]`,
    `:popover-open`, `[aria-selected="true"]`, `[aria-pressed="true"]`,
    `[aria-checked="true"]`, `[hidden]`; `data-closing` while an exit plays (its animations waited
@@ -227,7 +229,7 @@ not a new pattern.
 | `toast` | any element | which messages are shown (a list) | off after `data-duration` ms (5000; 0 stays), the time held while the pointer or the focus is on the stack and while the page is hidden, read out by a screen reader |
 | `open` | `<details>` | which sections are open (one value: an accordion; a list: any) | the summary's click sets it; any other value is HTML's attribute |
 | `listbox`, `option` | any element | which option is chosen | roles, one Tab stop, `aria-selected`, `aria-activedescendant`, ↑ ↓ Home End and letters typed, Enter, Space or a click choosing (the disabled skipped); in a popover (a select): the focus as it opens, closed once one is chosen, its button's `aria-haspopup` |
-| `role="toolbar"` | any element (ARIA's attribute, written as is) | none: a toolbar has no state of its own | its controls one Tab stop (the last focused), ← → (↑ ↓ vertical) Home End between them, a field's arrows left to it |
+| `role="toolbar"` | any element (ARIA's attribute, written as is) | none: a toolbar has no state of its own | its controls one Tab stop (the last focused), ← → (↑ ↓ vertical) Home End between them; a text field or a select is a stop of its own, its arrows left to it |
 | `role="menubar"` | any element (ARIA's attribute, written as is) | none: its menus have theirs | its buttons `menuitem`s and one Tab stop, ← → Home End between them, ↓ opening one's menu; with a menu open, ← → in it and the pointer going to the next one's |
 
 What the platform has is no component of fk's: a checkbox, a switch

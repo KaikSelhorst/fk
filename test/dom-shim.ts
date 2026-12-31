@@ -483,6 +483,12 @@ class MElement extends MNode {
     v ? this.setAttribute("hidden", "") : this.removeAttribute("hidden");
   }
   private own?: boolean;
+  /** a form control's: the one its `form` names, else the one around it */
+  get form(): MElement | null | undefined {
+    if (!FORM.has(this.localName)) return undefined;
+    const id = this.getAttribute("form");
+    return id === null ? this.closest("form") : ((this.getRootNode() as any).getElementById?.(id) ?? null);
+  }
   /** a form control's reflects its attribute; any other element's is its own property */
   get disabled(): boolean {
     return FORM.has(this.localName) ? this.hasAttribute("disabled") : !!this.own;
@@ -556,7 +562,15 @@ class MElement extends MNode {
 
   // popover
   popoverShowing = false;
-  popoverTargetElement: MElement | null = null;
+  private target: MElement | null = null;
+  /** null while it is out of the button's tree, as one made only while it is open (#683) */
+  get popoverTargetElement(): MElement | null {
+    for (let r: any = this.getRootNode(); this.target !== null && r; r = r.host?.getRootNode()) if (this.target.getRootNode() === r) return this.target;
+    return null;
+  }
+  set popoverTargetElement(el: MElement | null) {
+    this.target = el;
+  }
   popoverTargetAction = "toggle";
   get popover(): string | null {
     const p = this.getAttribute("popover");
@@ -634,7 +648,7 @@ class MElement extends MNode {
   ) {
     super(1, tag.toUpperCase());
     this.localName = namespaceURI === null ? tag.toLowerCase() : tag;
-    if (this.nodeName === "SELECT" || this.nodeName === "OPTION") formValue(this);
+    if (/^(SELECT|OPTION|BUTTON|LI)$/.test(this.nodeName)) formValue(this);
     if (this.nodeName === "INPUT") rangeValue(this);
     formDefault(this);
     const props: Record<string, string> = {};
@@ -1545,6 +1559,14 @@ function parseSelector(sel: string): Test {
 
 export const container = () => document.createElement("div") as unknown as HTMLElement;
 
+/** A `contextmenu` made by code, with its place (Bun has no such class). */
+(globalThis as any).MouseEvent ??= class extends Event {
+  constructor(type: string, init: Record<string, any> = {}) {
+    super(type, init);
+    for (const k of ["clientX", "clientY", "button"]) (this as any)[k] = init[k] ?? 0;
+  }
+};
+
 /** A <details>'s or a popover's `toggle`, made by code (Bun has no such class). */
 (globalThis as any).ToggleEvent ??= class extends Event {
   oldState: string;
@@ -1616,6 +1638,12 @@ function rangeValue(el: MElement) {
  * option has leaves it with none (""), until options are added to it.
  */
 function formValue(el: MElement) {
+  // (a <button>'s is its attribute, an <li>'s too, a whole number)
+  if (el.nodeName === "BUTTON" || el.nodeName === "LI") {
+    const n = (v: unknown) => (el.nodeName === "LI" ? Math.trunc(Number(v)) || 0 : String(v ?? ""));
+    Object.defineProperty(el, "value", { configurable: true, get: () => n(el.getAttribute("value")), set: (v: unknown) => el.setAttribute("value", String(n(v))) });
+    return;
+  }
   if (el.nodeName === "OPTION") {
     Object.defineProperty(el, "value", {
       get: () => el.getAttribute("value") ?? el.textContent,

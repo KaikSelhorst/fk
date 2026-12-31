@@ -361,6 +361,25 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     suffix.value = "!";
     expect(html(root2)).toBe("<p>a!b!</p>");
   });
+  test.skipIf(!compiled)("a .map whose rows spread a prop, a store or its item outside their JSX updates when it changes (#720)", () => {
+    const root = container();
+    const names = signal(["x"]);
+    const st = store({ rows: [{ id: 1, name: "a" }], names: ["y"] });
+    const Rows = (p: { names: string[] }) => (
+      <main>
+        <ul>{st.rows.map((r) => { const all = [...p.names].join("-"); return <li>{all}</li>; })}</ul>
+        <ul>{st.rows.map((r) => { const all = [...st.names].join("-"); return <li>{all}</li>; })}</ul>
+        <ul>{st.rows.map((r) => { const own = { ...r }; return <li>{own.name}</li>; })}</ul>
+      </main>
+    );
+    render(() => <Rows names={names.value} />, root);
+    const texts = () => [...root.querySelectorAll("li")].map((li) => li.textContent);
+    expect(texts()).toEqual(["x", "y", "a"]);
+    names.value = ["x", "z"];
+    st.names.push("w");
+    st.rows[0]!.name = "b";
+    expect(texts()).toEqual(["x-z", "y-w", "b"]);
+  });
   test.skipIf(!compiled)("an await in a function inside JSX is the function's: what is around it stays live, a row's variable its own (#350)", async () => {
     const open = signal(false);
     const list = signal([{ id: 1 }]);

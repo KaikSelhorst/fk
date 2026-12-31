@@ -1,5 +1,5 @@
 // /components/dialog: modal, opens and closes (src/components/popup.ts).
-import { signal } from "fk";
+import { memo, signal } from "fk";
 import { prerender } from "fk/routes";
 import { Code } from "../../code";
 import { ComponentPage, Cost, Demo, Keys, LiveHtml, Look, Ref } from "../../pages/ui";
@@ -103,6 +103,7 @@ export default () => {
   let demo: HTMLElement | undefined;
   const which = signal<"profile" | "delete" | null>(null);
   const person = signal<(typeof PEOPLE)[number] | null>(null);
+  const shown = memo<(typeof PEOPLE)[number] | null>((last) => person.value ?? last ?? null);
   const leaving = signal(false);
   const menu = signal(false);
   const moving = signal(false);
@@ -233,7 +234,9 @@ export default () => {
 
       <h3>Open on an item</h3>
       <p>
-        The signal holds the item itself: the dialog, with no <code>value</code>, is open while it is not <code>null</code>, and shows it.
+        The signal holds the item itself: the dialog, with no <code>value</code>, is open while it is not <code>null</code>. As it closes,
+        the signal is <code>null</code> at once, and the dialog is on the screen until its exit ends: so it shows the last item there was, a{" "}
+        <code>memo</code>.
       </p>
       <Demo state={`person.value = ${person.value ? `{ name: ${JSON.stringify(person.value.name)}, … }` : "null"}`}>
         <div>
@@ -241,8 +244,8 @@ export default () => {
             <button onClick={() => (person.value = p)}>{p.name}</button>
           ))}
           <dialog class="dialog" modal={person}>
-            <h3>{person.value?.name}</h3>
-            <p>Born in {person.value?.born}.</p>
+            <h3>{shown.value?.name}</h3>
+            <p>Born in {shown.value?.born}.</p>
             <footer>
               <button closes={person}>Close</button>
             </footer>
@@ -251,11 +254,12 @@ export default () => {
       </Demo>
       <Code>{`
         const person = signal<Person | null>(null);
+        const shown = memo<Person | null>((last) => person.value ?? last ?? null);
 
         {people.map((p) => <button onClick={() => (person.value = p)}>{p.name}</button>)}
 
         <dialog modal={person}>
-          <h3>{person.value?.name}</h3>
+          <h3>{shown.value?.name}</h3>
           <button closes={person}>Close</button>
         </dialog>
       `}</Code>
@@ -404,7 +408,7 @@ export default () => {
           [<code>leave</code>, <code>{"<dialog>"}</code>, "a function of the element", "animates it as it closes; what it returns is waited for"],
         ]}
       />
-      <Cost bytes="2,183" />
+      <Cost bytes="2,191" />
 
       <h2>Not included</h2>
       <ul class="points">
