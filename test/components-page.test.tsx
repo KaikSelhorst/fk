@@ -237,7 +237,7 @@ describe.skipIf(!compiled)("components in the page", () => {
     await settle();
     expect([open.value, active()]).toEqual([true, "m"]);
     // (no item yet: no key scrolls the page)
-    expect((await key("ArrowDown")).defaultPrevented).toBe(true);
+    for (const k of ["ArrowDown", "ArrowUp", "Home", "End"]) expect([k, (await key(k)).defaultPrevented]).toEqual([k, true]);
     all.value = items("rename", "share", "delete");
     await settle();
     expect(active()).toBe("rename");
@@ -283,7 +283,7 @@ describe.skipIf(!compiled)("components in the page", () => {
     await tap($("c"));
     await settle();
     await key("ArrowDown");
-    fire($("to"), "pointerover", { pointerType: "mouse" });
+    fire($("to"), "pointermove", { pointerType: "mouse" });
     await new Promise((r) => setTimeout(r, 180));
     expect([again.value, active()]).toEqual([true, "to"]);
     deep.value = ["y", "z"];

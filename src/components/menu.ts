@@ -117,7 +117,7 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     // ← in a submenu: it closes, the focus back on its item
     if (k === back && el.parentElement?.closest("[role=menu]")) return e.preventDefault(), on(s, value, false) && off(s, value), backOf(el)?.focus();
     let to =
-      k === "ArrowDown" ? (i + 1) % n : k === "ArrowUp" ? (i - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
+      k === "ArrowDown" ? (i + 1) % n : k === "ArrowUp" ? (i - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n && n - 1 : -1;
     // a letter: the next item it starts (with Ctrl, Meta or Alt: the page's shortcut, as a listbox leaves it)
     if (k.length === 1 && k !== " " && !e.ctrlKey && !e.metaKey && !e.altKey)
       for (let j = 1; j <= n && to < 0; j++)
