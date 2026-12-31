@@ -390,10 +390,10 @@ export default () => {
           [<code>toggle</code>, "an item", "a signal", <>a checkbox item (see <a href="/components/toggle">Toggle</a>)</>],
           [<code>value</code>, <code>menu</code>, "any value, read once", "which menu, of several on one signal"],
           [<code>role="menubar"</code>, "any element", "", "a menubar: its buttons one Tab stop, ← → between them, ↓ opening their menus"],
-          [<code>contextmenu</code>, "any element", "a signal", "a right click, a long press or the ContextMenu key in it opens the menu of the same signal, where the pointer is"],
+          [<code>contextmenu</code>, "any element", "a signal", "a right click, a long press or the ContextMenu key in it opens the menu of the same signal, where the pointer is. A field keeps its value"],
         ]}
       />
-      <Cost bytes="3,024 (the popover's included; a menubar +392, a context menu +421)" />
+      <Cost bytes="3,021 (the popover's included; a menubar +396, a context menu +423)" />
 
       <h2>Not included</h2>
       <ul class="points">

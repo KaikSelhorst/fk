@@ -1203,7 +1203,7 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
   selectPending(el);
   if (tag === "a" && "href" in props) $link(el, 1);
   if (ref !== undefined) ref(el);
-  $ref(el, props.$tie);
+  (props.$tie as Tie | undefined)?.(el, props);
   return el;
 }
 
@@ -1834,6 +1834,9 @@ function setAttribute(el: Element, key: string, value: unknown) {
   }
 }
 
+/** What the compiler ties a component's element by (see uiRef in codegen.ts): called with the props the element was given. */
+type Tie = (el: Element, props: object) => void;
+
 export function $ref(el: Element, fn: unknown) {
   if (typeof fn === "function") fn(el);
 }
@@ -2021,7 +2024,7 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
   }
   // what a component was given, tied to its element once it has all the rest (its id, its data-popover); not a
   // `ref`, as the component may have one of its own there (see uiRef in codegen.ts, #698)
-  $ref(el, props.$tie);
+  (props.$tie as Tie | undefined)?.(el, props);
 }
 
 // ---------------------------------------------------------------------------

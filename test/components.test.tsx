@@ -634,6 +634,94 @@ describe.skipIf(!compiled)("components", () => {
     expect(() => compile(src.replace("value={i.value}", "value={r}"))).not.toThrow();
   });
 
+  test("a key named `value` is no signal's read: an item's in a list, a prop; a signal's in either is (#697)", async () => {
+    const { compile } = await import("../src/compiler");
+    const said = (code: string) => {
+      try {
+        compile(`import { For, For as Each } from "fk";\nexport const L = ${code};`);
+        return "";
+      } catch (e) {
+        return /value=\{.*?\} on <\w+> \(line \d+\) reads a signal/.exec(String(e))?.[0] ?? String(e);
+      }
+    };
+    const li = (value: string) => `<li option={s} value={${value}}>x</li>`;
+    for (const code of [
+      `() => <ul>{xs.map((c) => ${li("c.value")})}</ul>`, `() => <ul>{xs.map(c => ${li("c.value")})}</ul>`, `() => <ul>{xs.map(function (c) { return ${li("c.value")}; })}</ul>`, `() => <ul>{xs.map((c: { value: string }, i) => { const n = f(i); return ${li("c.value")}; })}</ul>`,
+      `() => { const all = xs.map((c) => ${li("c.value")}); return <ul>{all}</ul>; }`, `() => <ul>{xs.map((c) => <li><b>Don't</b><i option={s} value={c.value + "-x"}>x</i></li>)}</ul>`, `() => <ul>{xs.map((c) => ${li("c.value.id")})}</ul>`,
+      // (the innermost that gives the name says; not one in a comment)
+      `() => <ul><For each={xs} by="id">{(c) => <b>{c.value.all.map((c) => ${li("c.value")})}</b>}</For></ul>`, `() => { { const c = signal(1); f(c); } return <ul>{xs.map((c) => ${li("c.value")})}</ul>; }`,
+      `() => <ul>{xs.flatMap((c) => ${li("c.value")})}</ul>`, `() => <ul>{Array.from(xs.filter((x) => x.on), (c) => ${li("c.value")})}</ul>`, `() => <ul><For<Item> each={xs}>{(c) => ${li("c.value")}}</For></ul>`,
+      `() => <ul><For each={xs}>{(c) => ${li("c.value")}}</For></ul>`, `() => <ul><Each each={xs.filter((x) => x.on)}>{(c, i) => ${li("c.value")}}</Each></ul>`,
+      `(p) => <button tab={p.of} value={p.value}>x</button>`, `({ of, value }) => <button tab={of} value={value}>x</button>`, `({ open, value }) => <details open={open} value={value}><summary>x</summary></details>`,
+    ])
+      expect([code, said(code)]).toEqual([code, ""]);
+    for (const [value, code] of [
+      ["i.value", `() => <ul>{xs.map((c, i) => ${li("i.value")})}</ul>`], ["c.value", `() => <ul><For each={xs} by="id">{(c) => ${li("c.value")}}</For></ul>`], ["c.value", `() => <ul>{xs.map((c) => <li>{c.id}</li>)}${li("c.value")}</ul>`],
+      ["c.value.value", `() => <ul>{xs.map((c) => ${li("c.value.value")})}</ul>`], ["c.sel.value", `() => <ul>{xs.map((c) => ${li("c.sel.value")})}</ul>`], ["c.value + user.value", `() => <ul>{xs.map((c) => ${li("c.value + user.value")})}</ul>`],
+      ["user.value.id", `() => <ul>${li("user.value.id")}</ul>`], ["p.sel.value", `(p) => ${li("p.sel.value")}`],
+      ["c.value", `() => <ul>{xs.map((c) => <li><For each={c.items} by="id">{(c) => ${li("c.value")}}</For></li>)}</ul>`], ["c.value", `() => <ul>{xs.map((c) => { { const c = signal(1); return ${li("c.value")}; } })}</ul>`],
+      ["c.value", `() => { /* xs.map((c */ return <ul>${li("c.value")}</ul>; }`], ["c.value", `() => <ul>{xs.map((c) => <Index each={c.items}>{(c) => ${li("c.value")}}</Index>)}</ul>`],
+      // (as it is written, not as it is read)
+      ["sel.value", `({ sel }) => ${li("sel.value")}`],
+    ] as const)
+      expect(said(code)).toBe(`value={${value}} on <li> (line 2) reads a signal`);
+  });
+
+  test("a field's value is its own with a tip or a context menu: as it opens, live, through a component, in the server's HTML; not one that another component has (#692)", async () => {
+    const own = { in: "Lisbon", menu: "Menu", live: "Porto", box: "weekly", combo: "Porto", do: "publish", rest: "rest", given: "Given", "given-live": "Porto", "given-combo": "Pear", made: "$ 12", "made-last": "$ Porto", "made-in": "$ 7", act: "item-7", "act-live": "item-Porto", "act-same": "7", "act-given": "7" };
+    const ids = [...Object.keys(own), "b", "t", "s", "li", "li-live", "li-nth", "li-same"];
+    const has = (root: Element) => Object.fromEntries(ids.map((id) => [id, (/^(li|button)$/.test(byId(root, id).localName) ? byId(root, id).getAttribute("value") : byId(root, id).value) ?? ""]));
+    const want = { ...own, b: "", t: "", s: "", li: "", "li-live": "", "li-nth": "", "li-same": "" };
+    // (made in the browser: an <li> has the number its component writes, and a button that may get a `name` yet its value)
+    const made = { ...want, s: "s", "li-nth": "3", "li-same": "5" };
+    const html = await serverRender("components", (app) => app.Fields({ city: { value: "Porto" } }));
+    const written = (id: string) => /\svalue="([^"]*)"/.exec(new RegExp(`<\\w+[^>]*\\sid="${id}"[^>]*>`).exec(html)![0])?.[1] ?? "";
+    expect(Object.fromEntries(ids.map((id) => [id, written(id)]))).toEqual(want);
+    const city = signal("Porto");
+    const root = await mount(() => <ssrPage.Fields city={city} />);
+    expect(has(root)).toEqual(made);
+    // (the tip of each goes by its signal alone, a `name` after the spread or not)
+    for (const id of ["in", "do", "made", "act", "act-same", "act-given"]) expect([id, byId(root, id).getAttribute("aria-describedby")]).toEqual([id, "tip"]);
+    city.value = "Faro";
+    await tick();
+    expect(has(root)).toEqual({ ...made, live: "Faro", combo: "Faro", "given-live": "Faro", "made-last": "$ Faro", "act-live": "item-Faro" });
+    // hydrated, as made
+    const at = document.createElement("div") as unknown as Element;
+    at.innerHTML = html;
+    city.value = "Porto";
+    const stop = hydrate(() => ssrPage.Fields({ city }), at);
+    await tick();
+    expect(has(at)).toEqual(made);
+    stop();
+  });
+
+  test("a button with a tip and another component's attribute has one value for both: warned where a signal of one holds a boolean (#691)", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const [bold, open, more] = [signal(false), signal(true), signal(false)];
+    const [tip, row, many, plain] = [signal<string | null>(null), signal<string | null>(null), signal<string[]>([]), signal(false)];
+    await mount(() => (
+      <form>
+        <button toggle={bold} shows={tip} value="bold">B</button>
+        <button closes={open} shows={tip} value="close">x</button>
+        <button shows={tip} opens={more} value="more">more</button>
+        <button toggle={row} shows={plain} value="tip">its tip has none</button>
+        <button toggle={row} shows={tip} value="row">right</button>
+        <button toggle={many} shows={tip} value="many">right</button>
+        <button toggle={bold} shows={plain}>right</button>
+        <button toggle={plain} value={true}>right</button>
+        <button toggle={bold} value="alone">no tip</button>
+      </form>
+    ));
+    const said = warn.mock.calls.map(([m]) => String(m));
+    warn.mockRestore();
+    expect(said.map((m) => /^fk: <button (.*?) value=…>: .*, and (\w+)'s signal holds (\w+), a boolean, which is never ("\w+")/.exec(m)?.slice(1))).toEqual([
+      ["toggle shows", "toggle", "false", '"bold"'],
+      ["closes shows", "closes", "true", '"close"'],
+      ["shows opens", "opens", "false", '"more"'],
+      ["toggle shows", "shows", "false", '"tip"'],
+    ]);
+  });
+
   test("listbox and option: roles, one Tab stop, the chosen one pointed at, a click choosing (a disabled one not)", async () => {
     const fruit = signal("pear");
     const root = await mount(() => (

@@ -10,6 +10,14 @@ export const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", 
  */
 export const LF_TAGS = new Set(["pre", "listing", "textarea"]);
 
+/**
+ * Whether the element's `value` is the page's: what is typed, chosen, sent or drawn (a <button>'s, with a `name`). What
+ * goes beside it, a tip (`shows`) or a menu (`contextmenu`), leaves it there (see `valued` in the compiler).
+ */
+export const ownsValue = (tag: string, hasName: boolean): boolean => /^(?:input|select|textarea|progress|meter)$/.test(tag) || (tag === "button" && hasName);
+/** Those attributes. */
+export const BESIDE = new Set(["shows", "contextmenu"]);
+
 /** Props that the runtime always sets as DOM properties (never as attributes). */
 export const PROPERTIES = new Set([
   "value",

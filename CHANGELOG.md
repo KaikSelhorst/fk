@@ -412,6 +412,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In Firefox, Back and Forward go to the page of the address at an entry the browser has lost
   (`navigation.currentEntry` is `null`), scrolled as it was left. The address changed and the page
   did not, and no link worked after it. (#709)
+- A field with a tip (`shows`) or a `contextmenu` keeps its `value`: an `<input>`, a `<select>`, a
+  `<textarea>`, a `<progress>`, a `<meter>` or a `<button name>`, also one a component spreads its
+  props on. It was empty, saving the form erased it, and its tip never showed. A `value` read from
+  a signal builds there too. (#692)
+- `value={c.value}`, of an item `{ value, label }` of a `.map()` or a `<For>`, or of a prop named
+  `value`, is no build error on an `option`, a `tab` or a `<details>`. (#697)
+- `fk dev` warns of a button with a tip and a `toggle`, `opens` or `closes` that share one `value`,
+  where the signal of one holds a boolean: it is never that value. (#691)
 - The same of an object in another (`config.side.isServer`), of a key asked as a text
   (`env["isServer"]`), of one that is a function or a getter (`env.onServer()`), and of an object with
   any type after it, or with a `...` before the key. A key given again by a name that is worked out
