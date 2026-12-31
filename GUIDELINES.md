@@ -202,7 +202,9 @@ not a new pattern.
    (formats pressed together, toasts, sections open together), off out of
    it. The value is read once, so it is what the element stands for (the
    item, its id), never a position: one read from a signal is a build
-   error.
+   error. An element has one, for all of its components. A field's own (an
+   `<input>`'s, a `<button name>`'s) stays the field's with what only goes
+   beside it, `shows` and `contextmenu`, as with a `combobox`.
 5. **Styled by the state HTML and ARIA already have.** `[open]`,
    `:popover-open`, `[aria-selected="true"]`, `[aria-pressed="true"]`,
    `[aria-checked="true"]`, `[hidden]`; `data-closing` while an exit plays (its animations waited

@@ -2,7 +2,8 @@
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
 import { document, fire, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { For, signal, type Signal } from "fk";
+import { Dynamic, For, signal, type Signal } from "fk";
+import { VirtualList } from "fk/virtual";
 
 const tick = () => new Promise((r) => setTimeout(r));
 /** a few turns: an exit waited for (a promise), then a dialog's close event (a task) */
@@ -1863,13 +1864,75 @@ describe.skipIf(!compiled)("components in the page", () => {
     await tap($("m"));
     await tick();
     // the pointer on its way: over Share, clicked, then Email clicked, within the wait
-    fire($("share"), "pointerover", { pointerType: "mouse" });
+    fire($("share"), "pointermove", { pointerType: "mouse" });
     await tap($("share"));
     await settle();
     await tap($("email"));
     await new Promise((r) => setTimeout(r, 200));
     await settle();
     expect([open.value, share.value, shown("menu"), shown("sub")]).toEqual([false, false, false, false]);
+  });
+
+  test("menu, option: a button in a form does not send it, nor does Enter in a field choose it; one with a type, a name or a formaction stays as written (#654, #695)", async () => {
+    const [more, picking] = [signal(false), signal(false)];
+    const size = signal("Large");
+    const late = signal(false);
+    await page(() => (
+      <form id="form">
+        <button id="m" opens={more}>⋯</button>
+        <div menu={more}>
+          <button id="delete" onClick={() => {}}>Delete</button>
+          <button id="send" type="submit">Send</button>
+          <button id="named" name="do" value="x">Do</button>
+          <button id="to" formaction="/x">To</button>
+          <button id="other" {...{ form: "f2" }}>Other</button>
+          <a id="link" href="#x">Link</a>
+          {late.value && <button id="late">Late</button>}
+        </div>
+        <button id="s" opens={picking}>{size.value}</button>
+        <div id="list" popover={picking} listbox={size} aria-label="Size">
+          <button id="small" option={size} value="Small">Small</button>
+          <button id="large" option={size} value="Large" type="submit">Large</button>
+          <div id="div" option={size} value="None">None</div>
+        </div>
+      </form>
+    ));
+    late.value = true;
+    await settle();
+    const types = ["delete", "send", "named", "to", "other", "link", "late", "small", "large", "div"].map((id) => `${id} ${$(id).getAttribute("type")}`);
+    expect(types).toEqual(["delete button", "send submit", "named null", "to null", "other null", "link null", "late button", "small button", "large submit", "div null"]);
+  });
+
+  test("menu, option: a button in a form of its own in the list sends it: in a menu, a submenu, a form around that one, a list of options; loaded and hydrated (#654, #695)", async () => {
+    const [more, sub, deep, far, inner] = [signal(false), signal(false), signal(false), signal(false), signal(false)];
+    const [size, city, none, late] = [signal("s"), signal<string | null>(null), signal<string | null>(null), signal(false)];
+    const Out = ({ id }: { id: string }) => <form class={"f-" + id}><button id={id}>Log out</button></form>;
+    const Sub = () => <div menu={deep}><button id="around">Log out</button></div>;
+    await page(() => (
+      <main>
+        <button id="m" opens={more}>⋯</button>
+        <div menu={more}>
+          <button id="plain">Profile</button>
+          <form><button id="own">Log out</button></form>
+          <Out id="comp" />
+          {late.value && <Out id="late" />}
+          <button opens={sub}>More</button>
+          <div menu={sub}><form><button id="insub">Log out</button></form></div>
+          <form><button opens={deep}>Around</button><Sub /></form>
+          <dialog><form><button opens={inner}>In a dialog</button><div menu={inner}><button id="indialog">Copy</button></div></form></dialog>
+        </div>
+        <form><button opens={far}>In a form</button><div menu={far}><button id="outer">Copy</button></div>
+          <ul listbox={size}><li><button id="small" option={size} value="s">S</button></li><li><button id="named" name="size" option={size} value="m">M</button></li></ul>
+          <div role="group"><button id="nolist" option={none} value="x">X</button></div></form>
+        <ul id="cities">{["rio", "sp"].map((v) => <li><form><button id={v} option={city} value={v}>{v}</button></form></li>)}</ul>
+        <ul listbox={size}><li><form><button id="big" option={size} value="l">L</button></form></li></ul>
+      </main>
+    ));
+    late.value = true;
+    await settle();
+    const of = (type: string | null, ...ids: string[]) => expect(ids.filter((id) => $(id).getAttribute("type") !== type)).toEqual([]);
+    of(null, "own", "comp", "late", "insub", "around", "rio", "sp", "big", "named");
+    of("button", "plain", "outer", "small", "indialog", "nolist");
   });
 
   test("menu: a click outside leaves the focus where it went, not back on its button; Esc gives it back (found in Edge)", async () => {
@@ -1901,6 +1964,122 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([open.value, active()]).toEqual([false, "m"]);
   });
 
+  for (const how of ["always there", "made while it is open"])
+    test(`popover, listbox: one inside another, ${how}: closed by a choice, Esc or its closes button, the focus goes back to its own button (#683)`, async () => {
+      const [filters, picking, more] = [signal(false), signal(false), signal(false)];
+      const size = signal("Small");
+      const kept = how === "always there";
+      const list = () => (
+        <ul id="list" popover={picking} listbox={size} aria-label="Size">
+          <li id="small" option={size} value="Small">Small</li>
+          <li id="large" option={size} value="Large">Large</li>
+        </ul>
+      );
+      const box = () => (
+        <div id="box" popover={more} data-popover="manual">
+          <input id="name" />
+          <button id="done" closes={more}>Done</button>
+        </div>
+      );
+      const auto = () => (
+        <div id="box" popover={more}>
+          <input id="name" />
+        </div>
+      );
+      await page(() => (
+        <main>
+          <button id="f" opens={filters}>Filters</button>
+          <div id="panel" popover={filters}>
+            <button id="size" opens={picking}>{size.value}</button>
+            {(kept || picking.value) && list()}
+            <button id="more" opens={more}>More</button>
+            {kept ? auto() : more.value && box()}
+          </div>
+        </main>
+      ));
+      const press = async (id: string) => ($(id).focus(), await key("Enter"), await settle());
+      await press("f");
+      for (const [what, close] of [["Enter", () => key("Enter")], ["a click", () => tap($("large"))], ["Esc", () => key("Escape")]] as const) {
+        await press("size");
+        expect([what, picking.value, $("list").contains(document.activeElement as any)]).toEqual([what, true, true]);
+        await close();
+        await settle();
+        expect([what, picking.value, active()]).toEqual([what, false, "size"]);
+      }
+      await press("more");
+      $("name").focus();
+      if (kept) await key("Escape");
+      else await tap($("done"));
+      await settle();
+      expect([more.value, filters.value, active()]).toEqual([false, true, "more"]);
+      // the focus elsewhere by then: left there
+      await press("more");
+      $("size").focus();
+      more.value = false;
+      await settle();
+      expect(active()).toBe("size");
+      await key("Escape");
+      await settle();
+      expect([filters.value, active()]).toEqual([false, "f"]);
+    });
+
+  test("menu: Esc with a submenu that the pointer opened, or a tip on its item, closes that alone: the focus stays in the menu, whose keys go on; Esc again gives it to the menu's button (#666)", async () => {
+    const [open, share, more, tip] = [signal(false), signal(false), signal(false), signal(false)];
+    await page(() => (
+      <main>
+        <button id="m" opens={open}>Actions</button>
+        <div id="menu" menu={open}>
+          <button id="copy" shows={tip}>Copy</button>
+          <button id="share" opens={share}>Share</button>
+          <div id="sub" menu={share}>
+            <button id="email">Email</button>
+            <button id="more" opens={more}>More</button>
+            <div id="subsub" menu={more}>
+              <button id="fax">Fax</button>
+            </div>
+          </div>
+          <button id="delete">Delete</button>
+        </div>
+        <span id="tip" tooltip={tip}>Ctrl+C</span>
+      </main>
+    ));
+    // (over it, and moved on it)
+    const rest = async (id: string) => {
+      for (const type of ["pointerover", "pointermove"]) fire($(id), type, { pointerType: "mouse" });
+      await new Promise((r) => setTimeout(r, 200));
+      await settle();
+    };
+    const now = () => [shown("menu"), shown("sub"), shown("subsub"), tip.value, active()];
+    const esc = async () => (await key("Escape"), await settle());
+    await tap($("m"));
+    await tick();
+    await key("ArrowDown");
+    await rest("share");
+    await rest("more");
+    expect(now()).toEqual([true, true, true, false, "share"]);
+    await esc();
+    expect(now()).toEqual([true, true, false, false, "share"]);
+    await esc();
+    expect(now()).toEqual([true, false, false, false, "share"]);
+    await key("ArrowDown");
+    expect(active()).toBe("delete");
+    // the focus in the submenu: back on its item
+    await key("ArrowUp");
+    await key("ArrowRight");
+    await settle();
+    expect(now()).toEqual([true, true, false, false, "email"]);
+    await esc();
+    expect(now()).toEqual([true, false, false, false, "share"]);
+    // the tip
+    await key("ArrowUp");
+    await settle();
+    expect(now()).toEqual([true, false, false, true, "copy"]);
+    await esc();
+    expect(now()).toEqual([true, false, false, false, "copy"]);
+    await esc();
+    expect(now()).toEqual([false, false, false, false, "m"]);
+  });
+
   test("submenu: Tab in it closes every menu", async () => {
     const { open, share } = await withSub();
     await tap($("m"));
@@ -1918,22 +2097,88 @@ describe.skipIf(!compiled)("components in the page", () => {
     await tap($("m"));
     await tick();
     const rest = () => new Promise((r) => setTimeout(r, 200));
-    fire($("share"), "pointerover", { pointerType: "mouse" });
+    fire($("share"), "pointermove", { pointerType: "mouse" });
     await rest();
     await settle();
     expect([share.value, shown("sub"), active()]).toEqual([true, true, "copy"]);
     // crossing an item on the way, back on its own within the wait: it stays
-    fire($("delete"), "pointerover", { pointerType: "mouse" });
-    fire($("share"), "pointerover", { pointerType: "mouse" });
+    fire($("delete"), "pointermove", { pointerType: "mouse" });
+    fire($("share"), "pointermove", { pointerType: "mouse" });
     await rest();
     expect(shown("sub")).toBe(true);
-    fire($("copy"), "pointerover", { pointerType: "mouse" });
+    fire($("copy"), "pointermove", { pointerType: "mouse" });
     await rest();
     await settle();
     expect([share.value, shown("sub")]).toEqual([false, false]);
-    fire($("share"), "pointerover", { pointerType: "touch" });
+    fire($("share"), "pointermove", { pointerType: "touch" });
     await rest();
     expect(shown("sub")).toBe(false);
+  });
+
+  test("submenu: one that covers its item stays closed after ← or Esc, with the pointer still on it; it opens again as the pointer comes back (#684)", async () => {
+    const { share } = await withSub();
+    const rest = () => new Promise((r) => setTimeout(r, 200));
+    const move = (id: string) => fire($(id), "pointermove", { pointerType: "mouse" });
+    await tap($("m"));
+    await tick();
+    for (const [k, inSub] of [["ArrowLeft", false], ["Escape", true]] as const) {
+      move("share");
+      await rest();
+      // (what the browser sends as the submenu covers the item; then the pointer moved on it, or not)
+      fire($("email"), "pointerover", { pointerType: "mouse" });
+      if (inSub) move("email");
+      await key("ArrowDown");
+      await key("ArrowRight");
+      await settle();
+      expect([k, share.value, active()]).toEqual([k, true, "email"]);
+      await key(k);
+      // (and as the item is under the pointer again, that did not move)
+      fire($("share"), "pointerover", { pointerType: "mouse" });
+      await rest();
+      await settle();
+      expect([k, share.value, shown("sub"), active()]).toEqual([k, false, false, "share"]);
+      // left, and back on it: open again
+      fire($("menu"), "pointerleave", { pointerType: "mouse", bubbles: false });
+      move("share");
+      await rest();
+      await settle();
+      expect([k, share.value]).toEqual([k, true]);
+      move("copy");
+      await rest();
+      await settle();
+      $("copy").focus();
+    }
+    // the menu closed with the pointer on the item, and opened again: the item's as the pointer moves
+    move("share");
+    await rest();
+    share.value = false;
+    await key("Escape");
+    await settle();
+    await tap($("m"));
+    await settle();
+    move("share");
+    await rest();
+    await settle();
+    expect(share.value).toBe(true);
+  });
+
+  test("submenu: open, the pointer in it after it crossed another item: it stays open; at rest on that item, it closes (#685)", async () => {
+    const { share } = await withSub();
+    const rest = () => new Promise((r) => setTimeout(r, 200));
+    const move = (id: string) => fire($(id), "pointermove", { pointerType: "mouse" });
+    await tap($("m"));
+    await tick();
+    move("share");
+    await rest();
+    move("delete");
+    move("email");
+    await rest();
+    await settle();
+    expect([share.value, shown("sub")]).toEqual([true, true]);
+    move("delete");
+    await rest();
+    await settle();
+    expect([share.value, shown("sub")]).toEqual([false, false]);
   });
 
   test("submenu: a popover opened from a menu's item is no submenu (choosing that item closes the menu)", async () => {
@@ -2228,13 +2473,13 @@ describe.skipIf(!compiled)("components in the page", () => {
     await tap($("m"));
     await tick();
     const rest = () => new Promise((r) => setTimeout(r, 200));
-    fire($("share"), "pointerover", { pointerType: "mouse" });
+    fire($("share"), "pointermove", { pointerType: "mouse" });
     await rest();
-    fire($("copy"), "pointerover", { pointerType: "mouse" });
+    fire($("copy"), "pointermove", { pointerType: "mouse" });
     await rest();
     await settle();
     expect([share.value, $("sub").hasAttribute("data-closing")]).toEqual([false, true]);
-    fire($("share"), "pointerover", { pointerType: "mouse" });
+    fire($("share"), "pointermove", { pointerType: "mouse" });
     await rest();
     await settle();
     expect([share.value, active()]).toEqual([true, "copy"]);
@@ -2295,6 +2540,85 @@ describe.skipIf(!compiled)("components in the page", () => {
     fire($("area"), "contextmenu", { clientX: 200, clientY: 100, cancelable: true });
     await settle();
     expect([shown("cm"), $("cm").style.inset, active()]).toEqual([true, "100px auto auto 200px", "rename"]);
+  });
+
+  test("given to a component whose element has a `ref` of its own, or that gives its button a tip: tied all the same, once the element has its id and the rest (#698)", async () => {
+    const [bold, italic, more, tip, help, dialog] = [signal(false), signal(false), signal(false), signal(false), signal(false), signal(false)];
+    const view = signal("code");
+    const own: string[] = [];
+    const ref = (el: Element) => void own.push(el.id);
+    const Button = (p: any) => <button {...p} />;
+    const Chip = (p: any) => <button {...p} ref={ref} />;
+    const First = (p: any) => <button ref={ref} {...p} />;
+    const IconButton = ({ tip: text, ...p }: any) => (
+      <>
+        <Button {...p} shows={tip} />
+        <span id="tip" tooltip={tip}>{text}</span>
+      </>
+    );
+    const Panel = (p: any) => <div {...p} id={`panel-${p.value}`} />;
+    const Help = (p: any) => <div {...p} data-popover="manual" />;
+    const Box = (p: any) => <dialog {...p} ref={ref} />;
+    // each way a component gives its props on: a live spread, Dynamic, VirtualList
+    const n = signal(0);
+    const made: string[] = [];
+    const its = (el: Element) => void made.push(el.localName);
+    const ways: Record<string, (p: any) => any> = {
+      liveAfter: (p) => <button {...(n.value > -1 ? p : {})} ref={its} />,
+      liveBefore: (p) => <button ref={its} {...(n.value > -1 ? p : {})} />,
+      tagAfter: (p) => <Dynamic component="button" {...p} ref={its} />,
+      tagBefore: (p) => <Dynamic component="button" ref={its} {...p} />,
+    };
+    const lists: Record<string, (p: any) => any> = {
+      listAfter: (p) => <VirtualList each={[1]} rowHeight={10} height={10} {...p} ref={its}>{(i: any) => <i>{i}</i>}</VirtualList>,
+      listBefore: (p) => <VirtualList each={[1]} rowHeight={10} height={10} ref={its} {...p}>{(i: any) => <i>{i}</i>}</VirtualList>,
+    };
+    const pressed = signal<string[]>([]);
+    await page(() => (
+      <main>
+        <Chip id="bold" toggle={bold}>Bold</Chip>
+        <First id="italic" toggle={italic}>Italic</First>
+        <IconButton id="dots" tip="More actions" opens={more}>⋯</IconButton>
+        <div id="menu" menu={more}><button>Archive</button></div>
+        <div>
+          <Chip id="t" tab={view} value="code">Code</Chip>
+        </div>
+        <Panel tabpanel={view} value="code">…</Panel>
+        <button id="ask" opens={help}>?</button>
+        <Help id="help" popover={help}>…</Help>
+        <Box id="box" modal={dialog}>…</Box>
+        <p id="out">out</p>
+        {Object.entries(ways).map(([id, Way]) => <Way id={id} toggle={pressed} value={id}>{id}</Way>)}
+        {Object.entries(lists).map(([id, List]) => <List id={id} tabpanel={view} value={id} />)}
+      </main>
+    ));
+    expect(made).toEqual(["button", "button", "button", "button", "div", "div"]);
+    for (const id of Object.keys(ways)) await tap($(id));
+    n.value++;
+    await settle();
+    expect([pressed.value, Object.keys(ways).map((id) => $(id).getAttribute("aria-pressed"))]).toEqual([Object.keys(ways), ["true", "true", "true", "true"]]);
+    expect(Object.keys(lists).map((id) => [$(id).getAttribute("role"), $(id).hidden])).toEqual([["tabpanel", true], ["tabpanel", true]]);
+    view.value = "listAfter";
+    expect(Object.keys(lists).map((id) => $(id).hidden)).toEqual([false, true]);
+    view.value = "code";
+    // (each where it is written: the one before the spread, with no id yet)
+    expect(own).toEqual(["bold", "", "t", "box"]);
+    await tap($("bold"));
+    await tap($("italic"));
+    expect([bold.value, $("bold").getAttribute("aria-pressed"), $("bold").getAttribute("type"), italic.value]).toEqual([true, "true", "button", true]);
+    await tap($("dots"));
+    await settle();
+    expect([more.value, shown("menu"), $("dots").getAttribute("aria-describedby")]).toEqual([true, true, "tip"]);
+    await key("Escape");
+    expect([$("t").getAttribute("aria-controls"), $("panel-code").getAttribute("role")]).toEqual(["panel-code", "tabpanel"]);
+    await tap($("ask"));
+    await settle();
+    await tap($("out"));
+    await settle();
+    expect([help.value, shown("help")]).toEqual([true, true]);
+    dialog.value = true;
+    await settle();
+    expect(($("box") as any).open).toBe(true);
   });
 
   test("popover: shown again for its exit from where it was shown (its anchor), the focus not taken by an autofocus in it", async () => {

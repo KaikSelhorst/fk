@@ -476,6 +476,9 @@ describe("environment variables", () => {
     // a module the browser's code imports
     await fails('import { dbUrl } from "../lib/db";\nexport default () => <p>{dbUrl()}</p>;\n', ["lib/db.ts:1: process.env.DATABASE_URL"]);
     await fails("export default () => {\n  const { PUBLIC_SITE } = process.env;\n  return <p>{PUBLIC_SITE}</p>;\n};\n", ["routes/oops.tsx:2: process.env is read whole", "process.env.PUBLIC_NAME"]);
+    // (right after `...`, #720)
+    await fails("export default () => <p>{[...process.env.DATABASE_URL!]}</p>;\n", ["routes/oops.tsx:1: process.env.DATABASE_URL"]);
+    await fails("export default () => <p>{Object.keys({ ...process.env })}</p>;\n", ["routes/oops.tsx:1: process.env is read whole"]);
     await fails('export default () => <p>{process.env["PUBLIC_SITE"]}</p>;\n', ["routes/oops.tsx:1: process.env[…]", "written out"]);
     await fails("export default () => <p>{import.meta.env.PUBLIC_SITE}</p>;\n", ["import.meta.env.PUBLIC_SITE", "Write process.env.PUBLIC_SITE"]);
   }, 60000);

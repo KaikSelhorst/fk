@@ -63,8 +63,10 @@ export function Page() {
 export function Buttons() {
   const open = signal(false);
   const bold = signal(false);
+  const size = signal("L");
   return (
     <form>
+      <button option={size} value="S">Small</button>
       <Tab opens={open}>Spread</Tab>
       <Tab opens={open} type="submit">Own type</Tab>
       <button opens={open} toggle={bold}>Two</button>
@@ -82,6 +84,50 @@ export function Install(p: { name: string }) {
       <pre tabpanel={tool} value="bun">bun add {p.name}</pre>
       <pre tabpanel={tool} value="npm">npm install {p.name}</pre>
     </section>
+  );
+}
+
+const Input = (p: any) => <input {...p} />;
+/** A field that makes its own `value` of the one given, before its spread or after it; and a component that gives it on. */
+const Money = ({ value, last, ...rest }: any) => (last ? <input {...rest} value={`$ ${value}`} /> : <input value={`$ ${value}`} {...rest} />);
+const Framed = (p: any) => <span><Money {...p} /></span>;
+/** A form's button named after its spread, with the `value` it makes or the one given; an <li> of a number of its own, and not. */
+const Act = ({ value, own, ...rest }: any) => (own ? <button {...rest} name="act" value={`item-${value}`}>x</button> : <button {...rest} value={value} name="act">x</button>);
+const Named = (p: any) => <button {...p} name="act">x</button>;
+const Step = ({ value, ...rest }: any) => <li {...rest} value={value}>x</li>;
+const Item = ({ nth, ...rest }: any) => (nth ? <li {...rest} value={nth}>x</li> : <li {...rest}>x</li>);
+
+/** Fields with a tip or a context menu: written so, given through a component's spread, and with a component whose value it is (#692). */
+export function Fields(p: { city: { value: string } }) {
+  const tip = signal(false);
+  const tips = signal<string | null>(null);
+  const bold = signal<string | null>(null);
+  const rest: any = { name: "sent" };
+  return (
+    <form>
+      <input id="in" value="Lisbon" shows={tip} />
+      <input id="menu" value="Menu" contextmenu={tip} />
+      <input id="live" value={p.city.value} shows={tip} contextmenu={tip} />
+      <input id="box" type="checkbox" value="weekly" shows={tip} />
+      <input id="combo" value={p.city.value} combobox={bold} shows={tip} />
+      <button id="do" name="do" value="publish" shows={tip}>Publish</button>
+      <button id="rest" {...rest} value="rest" shows={tip}>Sent</button>
+      <Input id="given" value="Given" shows={tip} />
+      <Input id="given-live" value={p.city.value} shows={tip} />
+      <Input id="given-combo" value="Pear" combobox={bold} />
+      <button id="b" shows={tips} value="b">No field</button>
+      <button id="t" name="t" toggle={bold} shows={tips} value="t">A toggle's</button>
+      <Tab id="s" shows={tips} value="s">No field</Tab>
+      <Money id="made" shows={tip} value={12} />
+      <Money id="made-last" last shows={tip} value={p.city.value} />
+      <Framed id="made-in" contextmenu={tip} value={7} />
+      <Act id="act" own shows={tip} value={7} />
+      <Act id="act-live" own contextmenu={tip} value={p.city.value} />
+      <Act id="act-same" shows={tip} value={7} />
+      <Named id="act-given" shows={tip} value={7} />
+      <span id="tip" tooltip={tip}>Sent once</span>
+      <ol><Item id="li" shows={tips} value={5} /><Item id="li-live" shows={tips} value={p.city.value.length} /><Item id="li-nth" nth={3} shows={tips} value={5} /><Step id="li-same" shows={tips} value={5} /></ol>
+    </form>
   );
 }
 

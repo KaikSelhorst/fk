@@ -107,7 +107,7 @@ const RESERVED = new Set(
  * the base. `jsx`: see scan.
  */
 export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set(), small = SMALL, jsx = false): Analysis | string {
-  if (/(?<![\w$\u0080-\uffff.])import\s*\.\s*meta\b/.test(mask(code, false))) return "import.meta (a part's URL is not the file's)";
+  if (/(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)import\s*\.\s*meta\b/.test(mask(code, false))) return "import.meta (a part's URL is not the file's)";
   const read = scan(code, pureCalls, jsx);
   if (typeof read === "string") return read;
   // (a name an eval's text has is not renamed, nor is it known in another part)
@@ -233,11 +233,11 @@ export interface Scan {
 }
 
 /** What is CommonJS's, or runs a text as code. */
-const HIDING = /(?<![\w$\u0080-\uffff.])(?:(?:eval|require|with)\s*\(|module\.exports|exports\.)/;
+const HIDING = /(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)(?:(?:eval|require|with)\s*\(|module\.exports|exports\.)/;
 /** A statement only a module has. */
 const MODULE = /^\s*(?:export(?![\w$\u0080-\uffff])|import(?![\w$\u0080-\uffff])(?!\s*[.(]))/;
 /** `eval("…")`, which reads the names around it (`window.eval` and `(0, eval)(…)` do not). */
-export const EVAL = /(?<![\w$\u0080-\uffff.])eval\s*\(/;
+export const EVAL = /(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)eval\s*\(/;
 
 /**
  * `m`, a module's masked code, with a `#` where each regex and element of `code` starts and ends: all blank, a
@@ -822,7 +822,7 @@ export function codeOf(code: string, { range: [at, end], value }: Part, cut: Par
 }
 
 /** A read of a variable of the environment that is not the browser's to have. */
-const SERVER_ENV = /(?<![\w$\u0080-\uffff.])(?:process\s*\.\s*env(?!\s*\.\s*(?:NODE_ENV(?![\w$])|PUBLIC_))|Bun\s*\.\s*env)(?![\w$])/;
+const SERVER_ENV = /(?<![\w$\u0080-\uffff]|(?<!\.\.)\.)(?:process\s*\.\s*env(?!\s*\.\s*(?:NODE_ENV(?![\w$])|PUBLIC_))|Bun\s*\.\s*env)(?![\w$])/;
 
 /** What is asked of a statement's parts. */
 export interface Asks {

@@ -8,6 +8,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `enter` and `leave` given to a component that spreads its props
+  (`<Card leave={fade}>`), or to `<Dynamic>`, animate its element. The page was a 500
+  on the server, and in a built app the browser threw. In an object spread on an element
+  they are left out, on the server and in the browser; they do not animate there, and
+  `fk dev` says so. (#643)
+- A `ref` that comes in a spread beside a component's attribute
+  (`<Base {...p} opens={open} />`) is called; it was dropped. (#643)
+- `toggle`, `opens`, `tab` and the others given to a component work when its element has a
+  `ref` of its own (`<button {...p} ref={own}>`), and when it adds one itself (`shows`, for a
+  tip): only the last of them was tied, and nothing said so. They are tied once the
+  element has its other props, as an `id` written after the spread. (#698)
 - `href()`, `redirect()`, `navigate()`, `<Navigate>` and `api`: a `[...rest]` that
   starts with `/` no longer goes to another site (`//evil.com`, from a request's
   `/%2Fevil.com`): its leading slashes are dropped. An empty `[param]`, which made
@@ -16,6 +27,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   property or none, as in the browser: `red;position:fixed` set the others too, and
   a quote or a bracket not closed took the properties after it. Left out of the HTML,
   with a warning in development; `!important` too, which only the server applied. (#416)
+- `menu`, `option`: an item or an option on a `<button>` does not send the form its list is in.
+  Choosing one sent it, and Enter in a field chose the first one, with the menu or the list
+  closed. One with a `type`, a `name`, a `form`, a `formaction`, or a form of its own in the
+  list, stays as written. (#654, #695)
 - Sessions: with two processes on one `sqliteStore()` file (two instances, a new
   version starting while the old one stops), each waits its turn, 5 s at most; a
   request that met the other's write was a 500, `database is locked`. (#417)
@@ -25,11 +40,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `store()`: a setter runs on every write, as on a plain object; it did not when
   its getter already gave the value written. Such a write to a property with only
   a getter is now a TypeError, as any other. (#418)
+- `popover`, `listbox`: one inside another (a select in a panel of filters), or one with
+  `data-popover="manual"`, gives the focus back to its button as it closes; it was left on
+  `<body>`. (#683)
+- `menu`: Esc with a submenu that the pointer opened, or a tip on an item, closes that and
+  leaves the focus in the menu; it went to the menu's button, and ↓ and ↑ did nothing. (#666)
 - Components: in a right-to-left page ← and → follow the screen in a horizontal
   listbox too. (#419)
 - `menu`: of several buttons for one menu, the focus goes back to the one that opened it,
   not to the last one written, with the page scrolled to it. Opened by a right click or by
   your code, to what had the focus. (#605)
+- `menu`: a submenu that covers its item, as near the window's edge, stays closed after ←
+  or Esc with the pointer there: it opened again 150 ms later. (#684)
+- `menu`: a submenu stays open once the pointer is in it, whatever items it crossed on its
+  way: it closed under the pointer. (#685)
 - `modal`: a dialog opened from a submenu, a context menu, an item's `onClick` or a dialog
   that it takes the place of gives the focus back to what that was opened from; it was left
   on `<body>`. (#606)
@@ -392,14 +416,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In Firefox, Back and Forward go to the page of the address at an entry the browser has lost
   (`navigation.currentEntry` is `null`), scrolled as it was left. The address changed and the page
   did not, and no link worked after it. (#709)
+- A field with a tip (`shows`) or a `contextmenu` keeps its `value`: an `<input>`, a `<select>`, a
+  `<textarea>`, a `<progress>`, a `<meter>` or a `<button name>`, also one a component spreads its
+  props on. It was empty, saving the form erased it, and its tip never showed. A `value` read from
+  a signal builds there too. (#692)
+- `value={c.value}`, of an item `{ value, label }` of a `.map()` or a `<For>`, or of a prop named
+  `value`, is no build error on an `option`, a `tab` or a `<details>`. (#697)
+- `fk dev` warns of a button with a tip and a `toggle`, `opens` or `closes` that share one `value`,
+  where the signal of one holds a boolean: it is never that value. (#691)
 - The same of an object in another (`config.side.isServer`), of a key asked as a text
   (`env["isServer"]`), of one that is a function or a getter (`env.onServer()`), and of an object with
   any type after it, or with a `...` before the key. A key given again by a name that is worked out
   (`[name]: true`) no longer leaves out what the page asks for. (#678)
 - And of one with a type, a `!` or parentheses on it: `(env as any).isServer`, `env!.side!.isServer`.
   `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
+- A name right after `...` is seen. `{ ...plans.pro }`, of an `import * as plans`, was `undefined` in
+  a built page; a `.map()` whose rows read `[...props.names]` or `{ ...item }` before their JSX did not
+  update as those changed; and `[...process.env.SECRET]` in the page's code was no build error. (#720)
 - And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
   `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
+- Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
+  (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
 ### Changed
 

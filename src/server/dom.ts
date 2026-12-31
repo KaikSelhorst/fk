@@ -27,7 +27,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { dynamicScript, LF_TAGS, isMarkup, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, cssKey, enumerated, markupWarning, named, scriptUrl, scriptUrlWarning } from "../elements";
+import { BESIDE, dynamicScript, LF_TAGS, isMarkup, NO_ATTRIBUTE, ownsValue, VOID, URL_ATTRS, baseUrl, cssKey, enumerated, markupWarning, named, scriptUrl, scriptUrlWarning } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, htmlOnly, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
@@ -220,7 +220,7 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
   return "children" in props ? content(props.children) : "";
 }
 
-const SKIP = new Set(["children", "ref", "key", "innerHTML", "textContent", "innerText", ...NO_ATTRIBUTE]);
+const SKIP = new Set(["children", "ref", "key", "enter", "leave", "innerHTML", "textContent", "innerText", ...NO_ATTRIBUTE]);
 /** The components' attributes (src/components/): their state's HTML, not themselves (see $sui). */
 const UI = new Set(["modal", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "listbox", "option", "menu", "tooltip", "shows", "toast", "contextmenu"]);
 
@@ -230,8 +230,9 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
   let s = "";
   // a <button> with no type: `type="button"` from its component's attribute, once (see $sui)
   let typed = tag !== "button" || props.type != null;
-  // a component's value: what the element stands for in its signal, not its attribute (a combobox's alone is the input's)
-  const valued = Object.keys(props).some((k) => UI.has(k) && k !== "combobox" && k !== "listbox" && (props[k] as { peek?: unknown } | null)?.peek !== undefined);
+  // a component's value: what the element stands for in its signal, not its attribute (a combobox's alone
+  // is the input's; a field's with a tip or a context menu only, the field's)
+  const valued = Object.keys(props).some((k) => UI.has(k) && k !== "combobox" && k !== "listbox" && (props[k] as { peek?: unknown } | null)?.peek !== undefined && !(BESIDE.has(k) && ownsValue(tag, props.name != null)));
   for (const k of Object.keys(props)) {
     if (SKIP.has(k) || ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on…, any case (HTML reads ONCLICK as onclick) */ || !named(k)) continue;
     // a default is the attribute HTML has for it (as the compiler writes it); the value itself wins

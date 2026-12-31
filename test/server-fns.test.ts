@@ -222,6 +222,9 @@ describe("the plugin", () => {
       await expect(loaders({ ssr: true, root })(alias)).rejects.toThrow("alias.ts:3:");
       const ns = write("ns.ts", 'import * as routes from "fk/routes";\nimport { secret } from "./secret";\nexport const b = routes.server(async () => secret);\n');
       await expect(loaders({ root })(ns)).rejects.toThrow("ns.ts:3: server is used through `import * as routes`: import it by name");
+      // (right after `...`, #720)
+      const dots = write("dots.ts", 'import * as routes from "fk/routes";\nimport { secret } from "./secret";\nexport const b = { ...routes.server(async () => secret) };\n');
+      await expect(loaders({ root })(dots)).rejects.toThrow("dots.ts:3: server is used through `import * as routes`: import it by name");
       // a type of it, its import: no use
       const typed = write("typed.ts", 'import { server } from "fk/routes";\ntype S = typeof server;\nexport const c = server(async () => 1);\n');
       expect((await loaders({ root })(typed)).contents).toContain('$fkServer("/__fk/fn/typed.ts%23c")');

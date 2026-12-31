@@ -5,7 +5,7 @@
 // aria-activedescendant (a screen reader says the option while focus stays where it is), and scrolls
 // the active one into view.
 import { effect, onCleanup } from "../reactive";
-import { across, click, idOf, later, listsOf, tied, type State } from "./shared";
+import { across, click, idOf, later, listsOf, tied, unsent, type State } from "./shared";
 
 type Option = HTMLElement & { $v?: unknown };
 /** Per signal: its input (a combobox's) or its listbox, its list, its options by value, and how one is chosen (a listbox's). */
@@ -157,7 +157,9 @@ export function $option(o: Option, s: State, value: unknown) {
   // a combobox's: the pointer makes it active (a listbox's: a click chooses it, see $listbox)
   o.addEventListener("mousemove", () => l.input !== undefined && s.peek() !== value && (s.value = value));
   let first = true;
-  listsOf(l, () => l.options.values(), "listbox", (p) => {
+  listsOf(l, () => l.options.values(), "listbox", (p, i) => {
+    unsent(i, p ?? i);
+    if (p === null) return;
     l.list = p as HTMLElement;
     tie(l);
   });

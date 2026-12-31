@@ -152,7 +152,8 @@ export default () => {
             <code>option</code>
           </b>{" "}
           on each option, with its <code>value</code>: chosen while the signal holds it. <code>aria-disabled="true"</code> leaves it out of
-          the keys and the clicks.
+          the keys and the clicks. A <code>{"<button>"}</code> gets <code>type="button"</code>, as <a href="/components/menu#anatomy">a menu's item</a> does: it does not send
+          the form its list is in.
         </li>
         <li>
           <b>In a popover</b>: it gets the focus as the popover opens, and choosing closes it. The button with <code>opens</code> gets{" "}
