@@ -127,7 +127,11 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     const close = () => on(s, value, false) && off(s, value);
     // a dialog written in it, that this item opened: hidden with the menu, it would be open unseen. The menu
     // stays under it, and closes once it has (#718)
-    const d = el.querySelector("dialog:modal");
-    d ? d.addEventListener("close", close, { once: true }) : close();
+    const wait = () => {
+      const d = el.querySelector("dialog:modal");
+      d ? d.addEventListener("close", close, { once: true }) : close();
+    };
+    // (one behind a condition was made just now, and is shown in a microtask: see $modal)
+    el.querySelector("dialog:not(:modal)") ? queueMicrotask(wait) : wait();
   });
 }

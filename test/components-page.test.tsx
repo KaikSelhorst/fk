@@ -2,7 +2,7 @@
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
 import { document, fire, key, rightClick, scrolledTo, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { For, signal } from "fk";
+import { For, signal, type Signal } from "fk";
 
 const tick = () => new Promise((r) => setTimeout(r));
 /** a few turns: an exit waited for (a promise), then a dialog's close event (a task) */
@@ -1428,6 +1428,57 @@ describe.skipIf(!compiled)("components in the page", () => {
     await key("Escape");
     await settle();
     expect([bar.value, deep.value, active()]).toEqual([false, false, "bar"]);
+  });
+
+  test("menu: a dialog in it behind a condition, made as its item opens it (`opens`, `onClick`), in a component, a submenu, a menubar: shown, the menu open under it, and both closed each way (#718)", async () => {
+    const signals = { a: signal(false), b: signal(false), c: signal(false), e: signal(false) };
+    const About = ({ id, open, set = false }: { id: string; open: Signal<boolean>; set?: boolean }) => (
+      <>
+        {set ? <button id={id} onClick={() => (open.value = true)}>About</button> : <button id={id} opens={open}>About</button>}
+        {open.value && (
+          <dialog id={`d-${id}`} modal={open}><button id={`in-${id}`}>Copy</button><button id={`x-${id}`} closes={open}>Close</button></dialog>
+        )}
+      </>
+    );
+    const [help, more, bar, kept] = [signal(false), signal(false), signal(false), signal(false)];
+    await page(() => (
+      <main>
+        <div role="menubar"><button id="file" opens={bar}>File</button><button id="next">Next</button><div id="fm" menu={bar}><About id="c" open={signals.c} /></div></div>
+        <button id="help" opens={help}>Help</button>
+        <div id="m" menu={help}>
+          <button id="docs">Docs</button>
+          <About id="a" open={signals.a} />
+          <About id="b" open={signals.b} set />
+          <button id="more" opens={more}>More</button>
+          <div id="sub" menu={more}><About id="e" open={signals.e} /></div>
+        </div>
+        <button id="alone" opens={kept}>Alone</button>
+        <div id="k" menu={kept}><button id="plain">Plain</button><dialog modal={signal(false)}>never opened</dialog></div>
+      </main>
+    ));
+    for (const [id, button, menu, s] of [["a", "help", "m", help], ["b", "help", "m", help], ["e", "help", "sub", help], ["c", "file", "fm", bar]] as const)
+      for (const how of ["Esc", "its button", "a click outside", "its signal"]) {
+        await tap($(button));
+        await settle();
+        if (id === "e") await tap($("more")), await settle();
+        await tap($(id));
+        await settle();
+        const now = () => [id, how, s.value, shown(menu), signals[id].value, !!$(`d-${id}`)?.open, active()];
+        expect(now()).toEqual([id, how, true, true, true, true, `in-${id}`]);
+        if (how === "Esc") await key("Escape");
+        else if (how === "its button") await tap($(`x-${id}`));
+        else if (how === "a click outside") await tap(document.body);
+        else signals[id].value = false;
+        await settle();
+        expect(now()).toEqual([id, how, false, false, false, false, button]);
+        expect(shown("sub")).toBe(false);
+      }
+    // a dialog that is in the menu, not opened: another item chosen closes the menu as ever
+    await tap($("alone"));
+    await settle();
+    await tap($("plain"));
+    await settle();
+    expect([kept.value, shown("k"), active()]).toEqual([false, false, "alone"]);
   });
 
   test("dialogs of one signal: another opened while one's exit plays: that exit is played once, to its end (#600)", async () => {
