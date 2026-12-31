@@ -1406,6 +1406,58 @@ describe.skipIf(!compiled)("components in the page", () => {
     warn.mockRestore();
   });
 
+  test("tabs: a form stopped by a field in a panel not shown: the panel is selected, the focus on the field; a checkValidity() changes no tab (#650)", async () => {
+    const tab = signal("profile"), inner = signal("home");
+    await page(() => (
+      <main>
+        <form>
+          <input id="top" />
+          <button tab={tab} value="profile">Profile</button><button tab={tab} value="address">Address</button><button tab={tab} value="card">Card</button>
+          <div id="p1" tabpanel={tab} value="profile"><input id="name" /></div>
+          <div id="p2" tabpanel={tab} value="address">
+            <button tab={inner} value="home">Home</button><button tab={inner} value="work">Work</button>
+            <div tabpanel={inner} value="home"><input id="street" /></div>
+            <div id="work" tabpanel={inner} value="work"><input id="city" /></div>
+          </div>
+          <div id="p3" tabpanel={tab} value="card"><input id="number" /></div>
+          <button id="save">Save</button>
+        </form>
+      </main>
+    ));
+    const frames: (() => void)[] = [];
+    const was = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = ((f: () => void) => frames.push(f)) as any;
+    // what the browser does with a form's fields to correct: `invalid` to each, then the focus to the first that takes it
+    const check = async (ids: string[], report = true) => {
+      const left = ids.filter((id) => !fire($(id), "invalid", { bubbles: false, cancelable: true }).defaultPrevented);
+      if (report) left.some((id) => ($(id).focus(), active() === id));
+      for (const f of frames.splice(0)) f();
+      await settle();
+      return [active(), tab.value, inner.value, ...["p1", "p2", "work", "p3"].filter((id) => !$(id).hidden)];
+    };
+    try {
+      $("save").focus();
+      expect(await check(["city", "number"], false)).toEqual(["save", "profile", "home", "p1"]);
+      // a field before them, on the page or in the panel shown, has it
+      expect(await check(["top", "city", "number"])).toEqual(["top", "profile", "home", "p1"]);
+      expect(await check(["name", "city", "number"])).toEqual(["name", "profile", "home", "p1"]);
+      // in tabs in a panel: both are selected
+      expect(await check(["city", "number"])).toEqual(["city", "address", "work", "p2", "work"]);
+      expect(await check(["number"])).toEqual(["number", "card", "work", "work", "p3"]);
+      // the app says what is wrong itself
+      $("city").addEventListener("invalid", (e: Event) => e.preventDefault());
+      $("save").focus();
+      expect(await check(["city"])).toEqual(["save", "card", "work", "work", "p3"]);
+      // and a tab chosen after goes as before
+      tab.value = "profile";
+      $("name").focus();
+      await settle();
+      expect([tab.value, $("p1").hidden, $("p2").hidden, $("p3").hidden]).toEqual(["profile", false, true, true]);
+    } finally {
+      globalThis.requestAnimationFrame = was;
+    }
+  });
+
   test("data-activation on the list itself with another value (an expression): the arrows select, and no warning", async () => {
     const view = signal("a");
     const mode = signal("auto");

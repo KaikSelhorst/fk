@@ -377,6 +377,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
   down waited 5 s. An exit now waits for the animations that start with it, and plays once
   when the signal goes on to another dialog's value meanwhile. (#600)
+- `tabpanel`: a form stopped by a field in a panel not shown shows that panel, with the focus on
+  the field and the browser's message; the button seemed to do nothing. (#650)
 - Tabs in two pages of `renderToString` put in one: each panel has the name of its own tab, not of
   the first page's (they had the same ids). (#662)
 - `tab`, `tabpanel`: a `value` with half an emoji (a text cut with `slice`) no longer answers the
