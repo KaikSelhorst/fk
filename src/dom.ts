@@ -2965,7 +2965,13 @@ function list<T>(
   const reconcile = (parent: Node, list: readonly T[], n: number) => {
     if (n > 0) {
       fallback.hide(parent);
-      rows = update(parent, list, rows);
+      // (a list in a row made meanwhile leaves it to this one: it asks for a layout, with rows still to come)
+      const under = settle;
+      try {
+        rows = update(parent, list, rows);
+      } finally {
+        if (under === undefined) settle?.();
+      }
       return;
     }
     if (rows.length > 0) {
@@ -3206,16 +3212,53 @@ export function Index<T>(props: {
   });
 }
 
+/**
+ * Moved in the page, not taken out and put back, where the browser can (`moveBefore`): a dialog or a
+ * popover open in it stays so (out of the page, it leaves the top layer, #602), and the focus stays in it.
+ * One that something else took out of the list (its `remove()`, the browser's translation) is put back:
+ * `moveBefore` throws for a node that comes from out of the page.
+ */
+function moveNode(parent: Node & { moveBefore?: (node: Node, before: Node) => void }, node: Node, before: Node) {
+  if (parent.moveBefore === undefined || node.parentNode !== parent) return void parent.insertBefore(node, before);
+  // (one row has it: the others, once that one is moved, are not asked)
+  let a = settle ? null : ((parent.getRootNode() as Document).activeElement as HTMLElement | null | undefined);
+  // (Firefox, with no scrollIntoViewIfNeeded(), leaves the page where it is, and its scroll anchoring would follow the scale below)
+  if (a == null || !node.contains(a) || !("scrollIntoViewIfNeeded" in a)) return void parent.moveBefore(node, before);
+  // (in a web component of the row: what has it there)
+  for (let x: Element | null | undefined = a; x != null; x = x.shadowRoot?.activeElement) a = x as HTMLElement;
+  // Chrome scrolls what has the focus into view once it moved, as it next lays the page out: the page would
+  // leave what the reader is at. It does not for what fills the view already, as this one does until the
+  // list's change is done (by its scroll-margin; a field, where Chrome looks at the caret, by its scale)
+  const { style } = a;
+  const own = style.cssText;
+  const still = own + ";transition:none!important";
+  style.cssText = still + ";scroll-margin:1e7px!important;scale:1e6!important";
+  settle = () => {
+    settle = undefined;
+    a.getBoundingClientRect();
+    // its own style in two steps: a transition of its own would bring it down from there
+    style.cssText = still;
+    getComputedStyle(a).scale;
+    style.cssText = own;
+    // (none before: read first, Chrome gives back one that was written by its cssText alone)
+    if (a!.getAttribute("style") === "") a!.removeAttribute("style");
+  };
+  parent.moveBefore(node, before);
+}
+
+/** What has the focus, moved by the list's change under way, as it was: called once that is done (see moveNode). */
+let settle: (() => void) | undefined;
+
 function moveRow(parent: Node, r: Row, before: Node) {
   let node = nodeOf(r.first);
   const last = lastOf(r.last);
   if (node === last) {
-    if (node.nextSibling !== before) parent.insertBefore(node, before);
+    if (node.nextSibling !== before) moveNode(parent, node, before);
     return;
   }
   for (;;) {
     const next = node.nextSibling!;
-    parent.insertBefore(node, before);
+    moveNode(parent, node, before);
     if (node === last) break;
     node = next;
   }

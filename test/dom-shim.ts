@@ -165,6 +165,19 @@ class MNode {
   appendChild(n: MNode) {
     return this.insertBefore(n, null);
   }
+  /** moved within its tree, never out of the page meanwhile: the top layer, a popover and the focus stay (#602) */
+  moveBefore(n: MNode, ref: MNode | null) {
+    if (n.getRootNode({ composed: true }) !== this.getRootNode({ composed: true })) throw new DOMException("moveBefore: from another tree", "HierarchyRequestError");
+    if (ref === n) ref = n.nextSibling;
+    if (ref !== null && ref.parentNode !== this) throw new DOMException("moveBefore: ref is not a child", "NotFoundError");
+    const from = n.parentNode!;
+    from.childNodes.splice(from.childNodes.indexOf(n), 1);
+    this.childNodes.splice(ref === null ? this.childNodes.length : this.childNodes.indexOf(ref), 0, n);
+    n.parentNode = this;
+    // Chrome: what has the focus in it is scrolled into view at the next layout, one asked for or the next frame's
+    if (focused && deepContains(n, focused)) (unseen = focused), setTimeout(layout);
+    if (watching) changed(from, [], [n]), changed(this, [n], []);
+  }
   /** nodes or strings (made text) at its end, at its start, before or after it, or in place of its children (#118) */
   append(...ns: (MNode | string)[]) {
     for (const n of ns) this.appendChild(typeof n === "string" ? new MText(n) : n);
@@ -199,6 +212,8 @@ class MNode {
     // a popover shown, taken out of the page: hidden, without its events; a modal dialog leaves the top
     // layer (no longer modal, still open), as the browser does
     for (const p of [...showing]) if (!p.isConnected) p.hide(false, false);
+    // (nor is it focused once it is put back)
+    if (focused !== null && !focused.isConnected) focused = null;
     for (const t of [...topLayer]) if (t.modal && !t.isConnected) topLayer.splice(topLayer.indexOf(t), 1), (t.modal = false);
     return n;
   }
@@ -357,6 +372,14 @@ let focused: MElement | null = null;
 let visible = false;
 /** the last input: the keyboard (true) or a pointer; a script's focus() shows like it */
 let keyboard = true;
+/** what `moveBefore` moved with the focus in it, until the next layout; and what the page was scrolled to then, unless it filled the view (its scale) */
+let unseen: MElement | null = null;
+export const scrolledTo: MElement[] = [];
+const layout = () => {
+  // (Firefox, with no scrollIntoViewIfNeeded(), the other way round: its scroll anchoring follows what is that large)
+  if (unseen && parseFloat(unseen.style.scale) > 1e3 !== "scrollIntoViewIfNeeded" in unseen) scrolledTo.push(unseen);
+  unseen = null;
+};
 /** where Tab goes from, with nothing focused: the last element tapped */
 let start: MElement | null = null;
 const TEXT = /^(text|search|email|url|tel|password|number|date|time|datetime-local|month|week)$/;
@@ -593,6 +616,7 @@ class MElement extends MNode {
     return [];
   }
   getBoundingClientRect() {
+    layout();
     return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
   }
   attributes = new Map<string, string>();
@@ -727,6 +751,8 @@ class MElement extends MNode {
     (globalThis as any).window.scrolledTo = this;
     (globalThis as any).window.scrollBehavior = options?.behavior;
   }
+  /** (Chrome and Edge have it, Firefox does not) */
+  scrollIntoViewIfNeeded() {}
   /** `<template>` contents (a fragment), like the real DOM */
   content: MNode | null = this.nodeName === "TEMPLATE" ? Object.assign(new MNode(11, "#document-fragment"), { inert: true }) : null;
   get innerHTML(): string {
@@ -966,10 +992,11 @@ export const document = new MDocument();
  * A window with the History API, as the router uses it: `location` (path,
  * search, hash, origin), `history` (push, replace, back, forward: popstate
  * fires on back/forward), `scrollTo` (and `scrollY`), the Navigation API's
- * `navigation.currentEntry.key`.
+ * `navigation.currentEntry.key`, `null` at an entry of `lost` (as Firefox does at some).
  */
 const ORIGIN = "http://localhost";
 let keys = 0;
+export const lost = new Set<string>();
 const entries: { url: URL; state: unknown; key: string }[] = [{ url: new URL("/", ORIGIN), state: null, key: "0" }];
 let at = 0;
 export const window: any = {
@@ -1038,7 +1065,7 @@ export const history: any = {
 };
 window.navigation = {
   get currentEntry() {
-    return { key: entries[at]!.key };
+    return lost.has(entries[at]!.key) ? null : { key: entries[at]!.key };
   },
 };
 (globalThis as any).window = window;
