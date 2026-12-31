@@ -60,6 +60,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `dist/`; the second build refused it for files the first one wrote
   (`server.css.map`, the server's copy of the image), no longer written. A
   `dist/` that has them from an earlier version is accepted. (#430)
+- `menu`: an item disabled while it has the focus (a toggle being saved) leaves it in the
+  menu, where the keys go on from that item. It went to `<body>`: no key did anything, and
+  Esc did not give it back to the menu's button. (#706)
 - `fk/i18n`: from `/pt`, a link to `alternate("en")` shows the home page in the
   default language, and it is remembered; the reader was sent back to `/pt`. The
   link is now `/en/`, which sets the `locale` cookie and redirects to `/`. (#435)
@@ -394,6 +397,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`[name]: true`) no longer leaves out what the page asks for. (#678)
 - And of one with a type, a `!` or parentheses on it: `(env as any).isServer`, `env!.side!.isServer`.
   `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
+- And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
+  `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
 
 ### Changed
 
