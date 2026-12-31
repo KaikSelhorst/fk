@@ -26,6 +26,17 @@ const CSS = `
     background: var(--accent-bg);
     color: var(--foreground);
   }
+  /* the reader's own colors (a contrast theme) have no backgrounds of the page's */
+  @media (forced-colors: active) {
+    .toolbar [aria-pressed="true"] {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+    .toolbar [aria-pressed="true"],
+    .toolbar [aria-pressed="true"] * {
+      color: HighlightText;
+    }
+  }
   .toolbar hr {
     align-self: stretch;
     margin: 0 0.2rem;
@@ -148,7 +159,7 @@ export default () => {
         rows={[
           [<code>[role="toolbar"]</code>, "the toolbar"],
           [<code>[aria-orientation="vertical"]</code>, "a vertical one"],
-          [<code>[aria-pressed="true"]</code>, "a pressed toggle in it"],
+          [<code>[aria-pressed="true"]</code>, "a pressed toggle in it: a background alone does not show in forced colors (a contrast theme)"],
         ]}
       />
 

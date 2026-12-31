@@ -46,9 +46,10 @@ const CSS = `
     opacity: 0.45;
   }
 
-  /* a select: the same list, a popover under its button */
+  /* a select: the same list, a popover under its button, on another side where there is no room */
   .select-list[popover] {
-    position-area: bottom span-right;
+    position-area: self-block-end span-self-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     inset: auto;
     margin: 6px 0 0;
     box-shadow: 0 10px 30px rgb(0 0 0 / 0.18);
@@ -234,6 +235,8 @@ export default () => {
           [<code>[aria-selected="true"]</code>, "the chosen option"],
           [<code>[aria-disabled="true"]</code>, "an option that cannot be chosen"],
           [<code>:popover-open</code>, "a select's list, open"],
+          [<code>position-area</code>, "where a select's list goes around its button"],
+          [<code>position-try-fallbacks</code>, "where it goes when there is no room there: without it, the browser moves it over its button"],
         ]}
       />
 

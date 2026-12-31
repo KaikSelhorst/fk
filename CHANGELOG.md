@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Docs: the CSS of the tooltip, the popover, the menu and the select puts each on another
+  side where there is no room, not over its own button, and a submenu at the left of its
+  item in a right-to-left page, where ← opens it; the states of the tabs, the toggles, the
+  combobox and the menu show in forced colors (a contrast theme). If you copied it, copy it
+  again. (#710, #696, #711)
+
 ## [0.58.0] - 2026-12-31
 
 186 issues (#400–#803), most of them in three places. What is for the server stays
