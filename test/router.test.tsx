@@ -525,6 +525,35 @@ describe("Router", () => {
     expect(html(root)).toBe("<p>page</p>");
   });
 
+  test("a navigation to a lazy route's #hash, the page it leaves with an element of that id: the new page's is scrolled to (#766)", async () => {
+    let resolve!: (m: { default: () => any }) => void;
+    const Guide = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
+    const root = mount(
+      <Router>
+        <Route path="/" component={() => <h2 id="install">home</h2>} />
+        <Route path="/guide" component={Guide} />
+      </Router>,
+    );
+    document.body.appendChild(root as never);
+    const at = () => ((window.scrolledTo as any)?.textContent ?? window.scrolledTo) as unknown;
+    window.scrolledTo = null;
+    navigate("/guide#install");
+    // (at the top meanwhile, as with a page that has none)
+    expect(at()).toEqual([0, 0]);
+    resolve({ default: () => <h2 id="install">guide</h2> });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(at()).toBe("guide");
+    // in the page on screen, at once
+    window.scrolledTo = null;
+    navigate("#install");
+    expect(at()).toBe("guide");
+    // loaded already: at once too
+    navigate("/");
+    navigate("/guide#install");
+    expect(at()).toBe("guide");
+    document.body.removeChild(root as never);
+  });
+
   test("a navigation to a lazy route's #hash: its target scrolled to once the page shows, not left at the top (#72)", async () => {
     let resolve!: (m: { default: () => any }) => void;
     const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
