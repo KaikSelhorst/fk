@@ -28,11 +28,18 @@ export function $combobox(input: HTMLInputElement, s: State) {
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-autocomplete", "list");
   tie(l);
+  // its options made first, or it is made again: the active one pointed at now (made later, each points itself)
+  const now = l.options.get(s.peek());
+  if (now !== undefined) input.setAttribute("aria-activedescendant", idOf(now));
   input.addEventListener("keydown", (e) => {
     // an IME composing (Enter commits its text): its keys, not the list's
     if (e.isComposing || e.keyCode === 229) return;
     const active = l.options.get(s.peek());
+    // its list in a popover that is closed: Enter is the form's, and ↓ and ↑ open it (#649)
+    const pop = l.list?.closest<HTMLElement & { $p?: () => void }>("[popover]");
+    const closed = pop != null && !pop.matches(":popover-open:not([data-closing])");
     if (e.key === "Enter") {
+      if (closed) return;
       // (a disabled one is not chosen)
       if (active === undefined || active.getAttribute("aria-disabled") === "true") return;
       e.preventDefault();
@@ -45,6 +52,7 @@ export function $combobox(input: HTMLInputElement, s: State) {
     // in the page's order, whatever order they were made in; those not disabled
     const all = l.list === undefined ? [] : enabled(l.list);
     if (all.length === 0) return;
+    if (closed) return pop.$p ? pop.$p() : pop.showPopover();
     let i = active === undefined ? -1 : all.indexOf(active);
     // none active, or a disabled one (the pointer's): from the start, or from where it is among the others
     if (i < 0) i = active === undefined || l.list === undefined ? (down ? -1 : 0) : around(l.list, all, active, down);
@@ -160,6 +168,9 @@ export function $option(o: Option, s: State, value: unknown) {
   listsOf(l, () => l.options.values(), "listbox", (p) => {
     l.list = p as HTMLElement;
     tie(l);
+    // a press on it: the focus stays in the input (on an option, a heading, its scrollbar), or the browser takes it to
+    // <body>, and a list shown while the input has it is gone before the click (#667)
+    if (!tied(p, "press")) p.addEventListener("mousedown", (e) => l.input?.matches(":focus") && !(e.target as Element).closest("input,select,textarea") && e.preventDefault());
   });
   effect(() => {
     const active = s.value === value;

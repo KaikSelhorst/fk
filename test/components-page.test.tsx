@@ -728,6 +728,83 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(clicked).toEqual(["a"]);
   });
 
+  test("combobox: a press on its list leaves the focus in the input: a list shown while the input has it is there for the click; ↓ goes on (#667)", async () => {
+    const at = signal<string | null>("Apple"), open = signal(false), chosen = signal<string[]>([]), size = signal("s");
+    await page(() => (
+      <main>
+        <input id="i" combobox={at} onFocus={() => (open.value = true)} onBlur={() => (open.value = false)} />
+        {open.value && (
+          <ul id="l">
+            <li id="head">Fruit</li>
+            {["Apple", "Banana", "Cherry"].map((f) => <li id={f} option={at} value={f} onClick={() => (chosen.value = [...chosen.value, f])}>{f}</li>)}
+            <li><input id="own" /></li>
+          </ul>
+        )}
+        <button id="b">b</button>
+        <ul id="sizes" listbox={size}><li id="s" option={size} value="s">S</li><li id="m" option={size} value="m">M</li></ul>
+      </main>
+    ));
+    $("i").focus();
+    await settle();
+    for (const f of ["Cherry", "Banana"]) {
+      await tap($(f));
+      await settle();
+      expect([f, chosen.value.at(-1), active(), open.value]).toEqual([f, f, "i", true] as any);
+    }
+    // a heading, too; a field in the list takes it
+    await tap($("head"));
+    expect(document.activeElement).toBe($("i"));
+    // a listbox takes the focus itself
+    $("b").focus();
+    await tap($("m"));
+    expect([size.value, (document.activeElement as any).id]).toEqual(["m", "sizes"]);
+  });
+
+  test("combobox: its list in a popover that is closed: Enter is the form's, ↓ and ↑ open it with the active option as it was (#649)", async () => {
+    const at = signal<string | null>("Apple"), open = signal(true), log: string[] = [];
+    await page(() => (
+      <main>
+        <input id="i" combobox={at} />
+        <ul id="l" popover={open}>{["Apple", "Apricot", "Banana"].map((f) => <li option={at} value={f} onClick={() => (log.push(f), (open.value = false))}>{f}</li>)}</ul>
+      </main>
+    ));
+    const down = async (key: string) => {
+      const e = fire($("i"), "keydown", { key, cancelable: true });
+      await settle();
+      return [key, e.defaultPrevented, log.splice(0).join(), at.value, shown("l")];
+    };
+    $("i").focus();
+    expect(await down("ArrowDown")).toEqual(["ArrowDown", true, "", "Apricot", true]);
+    expect(await down("Enter")).toEqual(["Enter", true, "Apricot", "Apricot", false]);
+    // closed: Enter sends the form, as many times as it is pressed
+    for (let i = 0; i < 2; i++) expect(await down("Enter")).toEqual(["Enter", false, "", "Apricot", false]);
+    for (const k of ["ArrowDown", "ArrowUp"]) {
+      expect(await down(k)).toEqual([k, true, "", "Apricot", true]);
+      expect(open.value).toBe(true);
+      await key("Escape");
+      await settle();
+      expect([open.value, active()]).toEqual([false, "i"]);
+      expect(await down("Enter")).toEqual(["Enter", false, "", "Apricot", false]);
+    }
+  });
+
+  test("combobox: an input made after its options, or made again, points to the active one (#724)", async () => {
+    const at = signal<string | null>("b"), search = signal(true);
+    await page(() => (
+      <main>
+        <ul><li option={at} value="a">Ann</li><li id="bob" option={at} value="b">Bob</li></ul>
+        {search.value && <input id="i" combobox={at} />}
+      </main>
+    ));
+    for (const n of [1, 2]) {
+      expect([n, $("i").getAttribute("aria-activedescendant")]).toEqual([n, "bob"]);
+      search.value = false;
+      await settle();
+      search.value = true;
+      await settle();
+    }
+  });
+
   test("a combobox: no active option, no aria-activedescendant (#238)", async () => {
     const act = signal<string | null>("a");
     await page(() => (

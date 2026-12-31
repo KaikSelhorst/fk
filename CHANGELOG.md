@@ -76,6 +76,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   before its parentheses, or two pairs of them (`return ((…) as any)`), is live;
   it was read once. The same in a concise arrow component and a `<For>`'s row,
   and a `.map()` with a `//` comment in it keeps its rows. (#421)
+- `combobox`: a press on its list leaves the focus in the input; it went to `<body>`, and a list
+  shown while the input has the focus was gone before the click chose anything. (#667)
+- `combobox`: with its list in a popover that is closed, Enter sends the form and ↓ opens the
+  list; Enter chose an option that was not on the screen. (#649)
+- `combobox`: an input made after its options, or made again, has its `aria-activedescendant` at
+  once. (#724)
 - Compiler: `(cond && <A />) || <B />` shows `B` when `cond` is falsy; a branch in
   parentheses was always true to the `||`, `??`, `===` or `?` after it. (#424)
 - Server: content that fails in an `<ErrorBoundary>` leaves none of its head tags,
