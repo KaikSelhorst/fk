@@ -286,13 +286,21 @@ const reset = (e: Event) => {
   const el = e.target as HTMLElement;
   if ((e as ToggleEvent).newState !== "open" || placing || el.hasAttribute("data-closing")) return;
   el.removeEventListener("beforetoggle", reset);
-  el.style.position = el.style.margin = el.style.inset = "";
+  for (const k of ["position", "margin", "inset", "maxHeight", "boxSizing", "overflowY"] as const) el.style[k] = "";
 };
+
+/**
+ * A `contextmenu` event, with what the innermost area it came to does of it. Done from the window, the last it comes to:
+ * after the app's own handlers, delegated from the document. One that calls preventDefault() has a menu of its own (#608).
+ */
+type Asked = Event & { $area?: () => void };
+const answer = (e: Asked) => e.defaultPrevented || e.$area?.();
 
 /**
  * `contextmenu={signal}` (compiled; HTML's old attribute, a menu's id once): a right click, a long press,
  * the ContextMenu key or Shift+F10 in the element opens the menu (or popover) of the same signal and
- * `value` where the pointer is, kept on the screen; opened another way after, it is where its CSS puts it.
+ * `value` where the pointer is, kept on the screen (of areas one in another, the innermost's); opened
+ * another way after, it is where its CSS puts it.
  */
 export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
   if (tied(area, "contextmenu")) return;
@@ -312,9 +320,10 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
     held = true;
     for (const t of ends) document.addEventListener(t, up, true);
   });
-  area.addEventListener("contextmenu", (e) => {
-    if (t.el === undefined) return;
-    e.preventDefault();
+  area.addEventListener("contextmenu", (e: MouseEvent & Asked) => {
+    if (t.el === undefined || e.$area) return;
+    // (the same function: there once, whatever the areas)
+    area.ownerDocument.defaultView?.addEventListener("contextmenu", answer);
     // from the keyboard, no pointer: under the focused element's corner
     let { clientX: x, clientY: y } = e;
     if (!x && !y) ({ left: x, bottom: y } = (e.target as Element).getBoundingClientRect());
@@ -324,22 +333,24 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
       t.el!.isConnected ? place(t.el!, x, y) : n === 4 ? (put(s, value), queueMicrotask(() => open(n - 1))) : n > 0 && queueMicrotask(() => open(n - 1));
     // fired as the button is pressed (Firefox, every browser on macOS and Linux, a long press): opened
     // once it is released (#129)
-    held ? (then = open) : open();
+    e.$area = () => (e.preventDefault(), held ? (then = open) : open());
   });
   const place = (el: HTMLElement, x: number, y: number) => {
     const st = el.style;
-    const at = (x: number, y: number) => (st.inset = `${y}px auto auto ${x}px`);
     st.position = "fixed";
     st.margin = "0";
-    at(x, y);
+    st.inset = "0 auto auto 0";
     el.addEventListener("beforetoggle", reset);
     placing = true;
     // open already (a right click does not close it): moved, a menu's focus given again (the click took it)
     if (on(s, value, false)) opened(el, t), (el as Moving).$f?.();
     put(s, value);
     placing = false;
-    // on the screen: moved back by what goes past its right or bottom edge
-    const r = el.getBoundingClientRect();
-    at(Math.max(0, Math.min(x, innerWidth - r.width)), Math.max(0, Math.min(y, innerHeight - r.height)));
+    // on the screen: taller than it, it scrolls; moved back by what goes past the right or bottom edge, in CSS, so
+    // it follows the window (#652). Its size as it is laid out, with no scale of its enter; in the px of its `zoom`
+    const z = (el as { currentCSSZoom?: number }).currentCSSZoom ?? 1;
+    if (el.offsetHeight * z > innerHeight) (st.maxHeight = "100%"), (st.boxSizing = "border-box"), (st.overflowY = "auto");
+    const at = (n: number, size: number) => `max(0px, min(${n / z}px, 100% - ${size}px))`;
+    st.inset = `${at(y, el.offsetHeight)} auto auto ${at(x, el.offsetWidth)}`;
   };
 }
