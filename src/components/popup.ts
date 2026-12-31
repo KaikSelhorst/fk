@@ -236,12 +236,18 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
     for (let p, n = 0; n < 9 && (p = b?.closest<HTMLElement>("[popover]:not(:popover-open),dialog:not([open])")); n++) b = backOf(p);
     b?.focus();
   });
-  // no closedby (Safari): a click on the backdrop, while closedby is "any"
-  if (!("closedBy" in d))
-    (d as HTMLDialogElement).addEventListener("click", (e) => {
-      const r = (d as HTMLDialogElement).getBoundingClientRect();
-      if (e.target === d && (d as HTMLDialogElement).getAttribute("closedby") === "any" && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close();
-    });
+  // no closedby (Safari): a click on the backdrop, while closedby is "any". Pressed there too: a text selected with the
+  // mouse and let go past the edge is a click on the dialog, there (#768)
+  if (!("closedBy" in d)) {
+    const el = d as HTMLDialogElement;
+    const out = (e: MouseEvent) => {
+      const r = el.getBoundingClientRect();
+      return e.target === el && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+    };
+    let began = false;
+    el.addEventListener("pointerdown", (e) => (began = out(e)));
+    el.addEventListener("click", (e) => began && out(e) && el.getAttribute("closedby") === "any" && close());
+  }
   /** The heading's id fk named it by; null, none yet. */
   let named: string | null = null;
   const show = () => {
