@@ -492,6 +492,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   JavaScript or in the CSS. It was gone at once, and Esc or a click outside threw. (#735)
 - `popover`, `menu`: one open in a list's row that goes turns its signal off. It opened by
   itself once the row was back, and a menu took the focus. (#737)
+- `VirtualList` takes `by`, the key of an item, as `<For>` does (`by={(user) => user.id}`): the row with
+  the focus, or with a dialog open in it, keeps its item in a list fetched again too. (#759)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
