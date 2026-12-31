@@ -174,6 +174,8 @@ function goes(el: Moving & { $w?: unknown[] }, now: () => void, later?: (end: ()
   // (a list's row, out of its place before this: its `leave` plays by now)
   if (el.$w) return queueMicrotask(() => Promise.all(el.$w!).then(now, now));
   let asked = false;
+  // gone with what is around it, it is out of the page by the time it is closed, and the focus that was in it on <body>
+  const had = el.contains((el.getRootNode() as Document).activeElement);
   el.$l = () =>
     new Promise<void>((end) => {
       asked = true;
@@ -181,7 +183,11 @@ function goes(el: Moving & { $w?: unknown[] }, now: () => void, later?: (end: ()
       el.setAttribute("data-leaving", "");
       later?.(end) || shut(el, () => false, () => (now(), end()));
     });
-  queueMicrotask(() => asked || now());
+  queueMicrotask(() => {
+    if (asked) return;
+    now();
+    if (had && document.activeElement === document.body) backOf(el)?.focus({ preventScroll: true });
+  });
 }
 
 /**

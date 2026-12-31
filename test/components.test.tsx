@@ -403,6 +403,49 @@ describe.skipIf(!compiled)("components", () => {
       }
   });
 
+  test("a popover, a menu, a dialog with a leave, gone with the element around it: the focus goes back to its button; not from where the app put it (#735)", async () => {
+    const { render } = await import("fk");
+    for (const kind of ["popover", "menu", "modal"] as const)
+      for (const how of ["an item", "the signal", "the app's focus"]) {
+        const open = signal(false);
+        const leave = () => new Promise<void>(() => {});
+        const root = document.body.appendChild(document.createElement("div") as any) as unknown as Element;
+        const dispose = render(
+          () => (
+            <main>
+              <button id="b" opens={open}>Actions</button>
+              <button id="other">Other</button>
+              {open.value && (
+                <div id="layer">
+                  {kind === "popover" ? (
+                    <div id="d" popover={open} leave={leave}><button id="x" closes={open}>Close</button></div>
+                  ) : kind === "menu" ? (
+                    <div id="d" menu={open} leave={leave}><button id="x">Rename</button></div>
+                  ) : (
+                    <dialog id="d" modal={open} leave={leave}><button id="x" closes={open}>Close</button></dialog>
+                  )}
+                </div>
+              )}
+            </main>
+          ),
+          root,
+        );
+        const at = [kind, how];
+        byId(root, "b").focus();
+        byId(root, "b").click();
+        await tick();
+        byId(root, "x").focus();
+        if (how === "an item") byId(root, "x").click();
+        else open.value = false;
+        if (how === "the app's focus") byId(root, "other").focus();
+        await tick();
+        await tick();
+        expect([at, byId(root, "layer"), open.value, (document.activeElement as any)?.id]).toEqual([at, null, false, how === "the app's focus" ? "other" : "b"]);
+        dispose();
+        root.remove();
+      }
+  });
+
   test("a popover, a menu open in a row that goes from the list: its signal off, not open as the row is back (#737)", async () => {
     const { render } = await import("fk");
     for (const kind of ["popover", "menu", "modal"] as const) {
