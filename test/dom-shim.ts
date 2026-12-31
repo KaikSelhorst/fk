@@ -529,7 +529,8 @@ class MElement extends MNode {
   }
   private dialogFocus() {
     this.focusedBefore = focused;
-    hideAbove(null, false);
+    // the popovers hidden, but the one it is in
+    hideAbove(keptBy(this.parentNode), false);
     const all = this.querySelectorAll("*").filter(focusable);
     const to = all.find((e) => e.hasAttribute("autofocus")) ?? all[0];
     if (to) setFocus(to);

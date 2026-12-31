@@ -91,6 +91,8 @@ type Moving = HTMLElement & {
   /** What its `enter` returned as it opened; and what takes back its exit, and that (see shut). */
   $n?: unknown;
   $x?: () => void;
+  /** A dialog's: its signal off, if it is what holds it open. */
+  $c?: () => void;
   /** What the focus goes back to once it closes (see opened); `$b` is its button, the last one tied. */
   $r?: HTMLElement;
 };
@@ -159,6 +161,14 @@ function shut(el: Moving, s: State, value: unknown, done: () => void, shown: Ani
   Promise.all([(r as Animation | null)?.finished ?? r, ...plays.filter((a) => $exits(a) && !shown.includes(a)).map((a) => a.finished)]).then(end, end);
 }
 
+/**
+ * `el` closes: the dialogs open in it too, their signals off (their exits play with its own); `now`, it is closed.
+ * They would stay modal, unseen, with the page inert around them (#703).
+ */
+const inside = (el: Element, now?: true) => {
+  for (const d of el.querySelectorAll<Moving & HTMLDialogElement>("dialog:modal")) now ? d.close() : d.$c?.();
+};
+
 /** `modal={signal}` (compiled): a modal <dialog> while the signal holds its `value`; Esc, a click outside and `close()` turn it off. */
 export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   if (tied(d, "modal")) return;
@@ -168,7 +178,7 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   if (!d.hasAttribute("closedby")) d.setAttribute("closedby", "any");
   // Esc, a click outside: the signal says, and the exit plays while it is still modal; another
   // dialog of the same signal opened meanwhile is left alone
-  const close = () => on(s, value, false) && off(s, value);
+  const close = ((d as Moving).$c = () => void (on(s, value, false) && off(s, value)));
   // Esc, unless closedby="none" is written (a browser without closedby, Safari, sends it anyway); its own
   // cancel only: a file input's in it, its picker dismissed, goes up to it (#604)
   d.addEventListener("cancel", (e) => e.target === d && (e.preventDefault(), d.getAttribute("closedby") !== "none" && close()));
@@ -176,6 +186,7 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   // button that opened it is a menu's item, in a popover closed since), to where that popover gives it
   // back (#100), or the one that one is in: a submenu's (#606); a dialog this one took the place of, too
   d.addEventListener("close", () => {
+    inside(d, true);
     // (gone, another dialog of its signal and value made in its place: the signal is that one's, #353)
     if ((targets.get(s)?.get(value)?.el ?? d) === d) close();
     const a = document.activeElement;
@@ -202,7 +213,12 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
     d.showModal();
     enter(d);
   };
-  effect(() => (on(s, value) ? show() : d.open && shut(d, s, value, () => d.close())));
+  effect(() => {
+    if (on(s, value)) return show();
+    if (!d.open) return;
+    inside(d);
+    shut(d, s, value, () => d.close());
+  });
   onCleanup(() => d.open && d.close());
 }
 
@@ -227,6 +243,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   // what it was shown from, its anchor (a browser without ToggleEvent's source: its button), for its exit
   let from: HTMLElement | undefined;
   (el as Moving).$p = () => put(st, value);
+  const hide = () => (el.hidePopover(), inside(el, true));
   el.addEventListener("beforetoggle", (e) => {
     // shown again by fk for its exit, or hidden during it: fk's own, not the platform's
     if (gone || el.hasAttribute("data-closing")) return;
@@ -236,6 +253,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
       (from = "source" in e ? ((e.source as HTMLElement) ?? undefined) : (t.from ?? (el as Moving).$b)), opened(el, t), on(st, value, false) || put(st, value), queueMicrotask(() => enter(el));
     else if (on(st, value, false)) {
       off(st, value);
+      inside(el);
       // hidden by the platform (Esc, a click outside, hidePopover()): shown again before the page is drawn
       // for its exit, then hidden; not when another popover opening hid it, which it would close (#98).
       // Once it is hidden: in a user's event the browser runs the microtasks after this listener, before
@@ -255,7 +273,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
         el.removeAttribute("data-closing");
         const shown = el.getAnimations({ subtree: true });
         for (const t of shown) (t as CSSTransition).transitionProperty && t.finish();
-        shut(el, st, value, () => el.hidePopover(), shown);
+        shut(el, st, value, hide, shown);
       };
       queueMicrotask(exit);
     }
@@ -272,7 +290,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   };
   effect(() => {
     if (on(st, value)) platform || show();
-    else if (!platform && el.matches(":popover-open")) shut(el, st, value, () => el.hidePopover());
+    else if (!platform && el.matches(":popover-open")) inside(el), shut(el, st, value, hide);
   });
   onCleanup(() => {
     if (!el.matches(":popover-open")) return;

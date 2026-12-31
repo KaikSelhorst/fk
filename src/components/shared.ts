@@ -28,15 +28,15 @@ export const off = (s: State, value: unknown) => {
 /**
  * The `value` given with a tip or a context menu alone to what may be a field, known only here (a component's
  * element, a <button> whose `name` a spread may have): the field's own then, and none is the tip's.
- * `spread`: the component has done with it what it does, and its spread may have written it on the element. It stays
- * there: a <button> may get its `name` after that spread.
+ * `given`: the props that a component's element was given, all written on it by now, its own `value` or the spread's.
  */
-export const $value = (el: Element, value: () => unknown, spread?: boolean): unknown => {
-  if (ownsValue(el.localName, el.hasAttribute("name"))) return spread ? undefined : $prop(el, "value", value, false);
+export const $value = (el: Element, value: () => unknown, given?: object): unknown => {
+  if (ownsValue(el.localName, el.hasAttribute("name"))) return given ? undefined : $prop(el, "value", value, false);
   const v = value();
-  // an <li>'s would number it: off it, where its component's spread wrote that one, and the component no other
+  // an <li>'s would number it: off it where the spread wrote that one, and the component no other (nor that one after it)
   const li = el as HTMLLIElement;
-  const had = spread && li.localName === "li" ? li.getAttribute("value") : null;
+  const keys = given ? Object.keys(given) : [];
+  const had = li.localName === "li" && keys.indexOf("value") < keys.indexOf("$tie") ? li.getAttribute("value") : null;
   if (had !== null) {
     li.value = v as number;
     if (had !== li.getAttribute("value")) li.setAttribute("value", had);

@@ -8,6 +8,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `enter` and `leave` given to a component that spreads its props
+  (`<Card leave={fade}>`), or to `<Dynamic>`, animate its element. The page was a 500
+  on the server, and in a built app the browser threw. In an object spread on an element
+  they are left out, on the server and in the browser; they do not animate there, and
+  `fk dev` says so. (#643)
+- A `ref` that comes in a spread beside a component's attribute
+  (`<Base {...p} opens={open} />`) is called; it was dropped. (#643)
+- `toggle`, `opens`, `tab` and the others given to a component work when its element has a
+  `ref` of its own (`<button {...p} ref={own}>`), and when it adds one itself (`shows`, for a
+  tip): only the last of them was tied, and nothing said so. They are tied once the
+  element has its other props, as an `id` written after the spread. (#698)
 - `href()`, `redirect()`, `navigate()`, `<Navigate>` and `api`: a `[...rest]` that
   starts with `/` no longer goes to another site (`//evil.com`, from a request's
   `/%2Fevil.com`): its leading slashes are dropped. An empty `[param]`, which made
@@ -19,6 +30,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Sessions: with two processes on one `sqliteStore()` file (two instances, a new
   version starting while the old one stops), each waits its turn, 5 s at most; a
   request that met the other's write was a 500, `database is locked`. (#417)
+- `modal`: a dialog open inside another, or in a popover, closes with it. It stayed open
+  unseen, its signal on: the page did not answer the next click, or any, with
+  `closedby="none"`. (#703)
 - `store()`: a setter runs on every write, as on a plain object; it did not when
   its getter already gave the value written. Such a write to a property with only
   a getter is now a TypeError, as any other. (#418)
@@ -57,6 +71,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `dist/`; the second build refused it for files the first one wrote
   (`server.css.map`, the server's copy of the image), no longer written. A
   `dist/` that has them from an earlier version is accepted. (#430)
+- `menu`: an item disabled while it has the focus (a toggle being saved) leaves it in the
+  menu, where the keys go on from that item. It went to `<body>`: no key did anything, and
+  Esc did not give it back to the menu's button. (#706)
 - `fk/i18n`: from `/pt`, a link to `alternate("en")` shows the home page in the
   default language, and it is remembered; the reader was sent back to `/pt`. The
   link is now `/en/`, which sets the `locale` cookie and redirects to `/`. (#435)
@@ -396,6 +413,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`[name]: true`) no longer leaves out what the page asks for. (#678)
 - And of one with a type, a `!` or parentheses on it: `(env as any).isServer`, `env!.side!.isServer`.
   `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
+- And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
+  `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
 
 ### Changed
 

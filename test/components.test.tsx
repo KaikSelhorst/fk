@@ -448,6 +448,17 @@ describe.skipIf(!compiled)("components", () => {
     expect([open.value, other.value]).toEqual([true, false]);
   });
 
+  test("given to a component beside a spread that brings a ref: that ref is called too (#643)", async () => {
+    const Base = (p: any) => <button {...p} />;
+    const open = signal(false);
+    const seen: string[] = [];
+    const Opener = (p: any) => <Base {...p} opens={open} />;
+    const root = await mount(() => <Opener id="b" ref={(el: Element) => seen.push(el.id)}>Open</Opener>);
+    expect(seen).toEqual(["b"]);
+    byId(root, "b").click();
+    expect(open.value).toBe(true);
+  });
+
   test("given to a component, its spread on its element ties it the same", async () => {
     const view = signal("a");
     const Tab = (p: any) => <button class="tab" {...p} />;
@@ -658,17 +669,19 @@ describe.skipIf(!compiled)("components", () => {
 
   test("a field's value is its own with a tip or a context menu: as it opens, live, through a component, in the server's HTML; not one that another component has (#692)", async () => {
     const own = { in: "Lisbon", menu: "Menu", live: "Porto", box: "weekly", combo: "Porto", do: "publish", rest: "rest", given: "Given", "given-live": "Porto", "given-combo": "Pear", made: "$ 12", "made-last": "$ Porto", "made-in": "$ 7", act: "item-7", "act-live": "item-Porto", "act-same": "7", "act-given": "7" };
-    const ids = [...Object.keys(own), "b", "t", "s", "li", "li-live", "li-nth"];
+    const ids = [...Object.keys(own), "b", "t", "s", "li", "li-live", "li-nth", "li-same"];
     const has = (root: Element) => Object.fromEntries(ids.map((id) => [id, (/^(li|button)$/.test(byId(root, id).localName) ? byId(root, id).getAttribute("value") : byId(root, id).value) ?? ""]));
-    const want = { ...own, b: "", t: "", s: "", li: "", "li-live": "", "li-nth": "" };
+    const want = { ...own, b: "", t: "", s: "", li: "", "li-live": "", "li-nth": "", "li-same": "" };
     // (made in the browser: an <li> has the number its component writes, and a button that may get a `name` yet its value)
-    const made = { ...want, s: "s", "li-nth": "3" };
+    const made = { ...want, s: "s", "li-nth": "3", "li-same": "5" };
     const html = await serverRender("components", (app) => app.Fields({ city: { value: "Porto" } }));
     const written = (id: string) => /\svalue="([^"]*)"/.exec(new RegExp(`<\\w+[^>]*\\sid="${id}"[^>]*>`).exec(html)![0])?.[1] ?? "";
     expect(Object.fromEntries(ids.map((id) => [id, written(id)]))).toEqual(want);
     const city = signal("Porto");
     const root = await mount(() => <ssrPage.Fields city={city} />);
     expect(has(root)).toEqual(made);
+    // (the tip of each goes by its signal alone, a `name` after the spread or not)
+    for (const id of ["in", "do", "made", "act", "act-same", "act-given"]) expect([id, byId(root, id).getAttribute("aria-describedby")]).toEqual([id, "tip"]);
     city.value = "Faro";
     await tick();
     expect(has(root)).toEqual({ ...made, live: "Faro", combo: "Faro", "given-live": "Faro", "made-last": "$ Faro", "act-live": "item-Faro" });

@@ -35,6 +35,10 @@ const UI = new Set(["modal", "popover", "opens", "closes", "toggle", "tab", "tab
 /** A list's attribute (a combobox's input, a listbox): its element stands for no value, its `value` is its own. */
 const LIST = new Set(["combobox", "listbox"]);
 const isUi = (a: Attr): boolean => a.kind === "expr" && UI.has(a.name);
+/** `enter` or `leave`: the element's animation, never its attribute. */
+const isMotion = (a: Attr): boolean => a.kind !== "spread" && (a.name === "enter" || a.name === "leave");
+/** What animates it, as written (`leave` alone: true, its CSS). */
+const motionOf = (a: Attr) => (a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true");
 /** On an element: its components' attributes, and `open={…}` on a <details> (a signal, or the attribute: see $open). */
 const uiOn = (el: ElementNode) => (a: Attr): boolean => isUi(a) || (el.name === "details" && a.kind === "expr" && a.name === "open");
 const hasAttr = (el: ElementNode, name: string) => el.attrs.some((a) => a.kind !== "spread" && a.name === name);
@@ -561,40 +565,50 @@ export class Codegen {
    */
   /**
    * A component given a component's attribute (`<Button tab={view} value="a">`), in the browser:
-   * a `ref` (the app's own called first) that ties it to the element the component spreads its props
-   * on, when its value is a signal; the prop itself kept for the component to read, not enumerable,
-   * so a spread does not write it as an attribute (`<OptionCard option={o}>` is the component's own).
-   * $spread knows nothing of them (0 B for an app without); the server's reads them as written.
+   * a `$tie` that ties it to the element the component spreads its props on, when its value is a signal
+   * (not a `ref`: the component's own there would win, #698); the prop itself kept for the component to
+   * read, not enumerable, so a spread does not write it as an attribute (`<OptionCard option={o}>` is the
+   * component's own).
+   * Its `enter` and `leave` (`<Card leave={fade}>`) stay props as any other, as they may be the component's
+   * own (a class, an hour): tied only to an element that was given them, which setProp notes on it (#643).
+   * $spread knows nothing of them but to call it, last; the server's reads them as written.
    */
-  private uiRef(attrs: Attr[]): { attrs: Attr[]; hidden: string } {
+  private uiRef(attrs: Attr[]): { attrs: Attr[]; hidden: string; tie: string } {
     const v = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "value");
     const vc = v === undefined ? "" : `, ${v.kind === "expr" ? `(${v.code})` : v.kind === "string" ? JSON.stringify(v.value) : "true"}`;
-    const own = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "ref");
+    // with a spread, which may bring what this component was given itself: that first, read from the props once
+    // merged (see component)
+    const spread = attrs.some((a) => a.kind === "spread");
     const ui = attrs.filter(isUi);
     // (a tip's alone, on what may be a field: see $value)
     const may = vc !== "" && mayOwn(attrs);
-    const given = may ? `, _$value(_el, () => ${vc.slice(2)}, true)` : vc;
+    const given = may ? `, _$value(_el, () => ${vc.slice(2)}, _q)` : vc;
     const calls = ui.map((a) => `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${LIST.has(nameOf(a)) ? "" : given}); }`);
     // `role="toolbar"`, `role="menubar"`: kept for the element, and its keys given to it
     for (const a of attrs) if (keyed(a)) calls.push(`${keyed(a)}(_el);`);
-    const first = own === undefined ? "" : `(${own.kind === "expr" ? own.code : "undefined"})?.(_el); `;
+    for (const a of attrs) if (isMotion(a)) calls.push(`if (_el.$$${nameOf(a)}) _$${nameOf(a)}(_el, (${motionOf(a)}));`);
+    // (`_q`: what the element was given, see $value)
+    const tie = `(_el, _q) => { ${spread ? "_p.$tie?.(_el, _q); " : ""}${calls.join(" ")} }`;
     // its value is the attribute's (a combobox's alone, the input's own): read by the component, not spread on its element;
     // a prop as any other where it may be a field's: what the component does with it is what the field has
     const hide = v !== undefined && !may && ui.some((a) => !LIST.has(nameOf(a))) ? v : undefined;
     return {
-      attrs: [...attrs.filter((a) => !isUi(a) && a !== own && a !== hide), { kind: "expr", name: "ref", code: `(_el) => { ${first}${calls.join(" ")} }`, ws: " " }],
+      attrs: [...attrs.filter((a) => !isUi(a) && a !== hide), ...(spread ? [] : [{ kind: "expr", name: "$tie", code: tie, ws: " " } as Attr])],
+      tie: spread ? tie : "",
       hidden: [...ui.map((a) => `${JSON.stringify(nameOf(a))}: { get: () => (${codeOf(a)}) }`), ...(hide === undefined ? [] : [`"value": { get: () => ${vc.slice(2)} }`])].join(", "),
     };
   }
 
   private component(node: ElementNode, type = node.name): string {
     this.compiled = true;
-    // a component given a component's attribute: see uiRef
+    // a component given a component's attribute, or `enter` or `leave`: see uiRef
     let hidden = "";
-    if (!this.ssr && node.attrs.some((a) => isUi(a) || keyed(a) !== null)) {
+    let tie = "";
+    if (!this.ssr && node.attrs.some((a) => isUi(a) || isMotion(a) || keyed(a) !== null)) {
       const r = this.uiRef(node.attrs);
       node = { ...node, attrs: r.attrs };
       hidden = r.hidden;
+      tie = r.tie;
     }
     let kids = this.childValues(node.children);
     // an element beside a live expression: the expression a function of its own, so its change
@@ -616,6 +630,8 @@ export class Codegen {
     const sources = propSources(node.attrs, children, thunks, this.ssr, this.pos);
     // with spreads, one object that keeps every source's getters (see $merge)
     let props = sources.length === 1 && !sources[0]!.spread ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
+    // (merged again, not set on the props: a live spread's are read from what they were merged from)
+    if (tie !== "") props = `((_p) => _$merge(_p, { $tie: ${tie} }))(${props})`;
     if (hidden !== "") props = `Object.defineProperties(${props}, { ${hidden} })`;
     return `_$c(${type}, ${props})`;
   }
@@ -749,13 +765,12 @@ export class Codegen {
         valueCode = `, ${el.name === "button" && el.attrs.some((a) => a.kind === "spread") && mayOwn(el.attrs) ? `_$value(${ref(path)}, ${value(`() => (${code})`)})` : value(code)}`;
       }
       for (const a of el.attrs)
-        if (a.kind !== "spread" && (a.name === "enter" || a.name === "leave"))
-          motion.push(`_$${a.name}(${ref(path)}, ${value(a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true")});`);
+        if (isMotion(a)) motion.push(`_$${nameOf(a)}(${ref(path)}, ${value(motionOf(a))});`);
         // `open` read through a function: a signal, or a value whose reads it follows
         else if (ui(a)) motion.push(`_$${nameOf(a)}(${ref(path)}, ${value(nameOf(a) === "open" ? `() => (${codeOf(a)})` : codeOf(a))}${valueCode});`);
         else if (keyed(a)) motion.push(`${keyed(a)}(${ref(path)});`);
       // a component's `value` is the signal's (an item, a name): not the element's
-      const attrs = motion.length > 0 ? el.attrs.filter((a) => a.kind === "spread" || (a.name !== "enter" && a.name !== "leave" && !ui(a) && (a !== valueAttr || !valueOwn))) : el.attrs;
+      const attrs = motion.length > 0 ? el.attrs.filter((a) => a.kind === "spread" || (!isMotion(a) && !ui(a) && (a !== valueAttr || !valueOwn))) : el.attrs;
       // with a spread, every prop is applied at runtime, in order (a later one
       // wins); the template holds the tag and the children
       const spread = attrs.some((a) => a.kind === "spread");
