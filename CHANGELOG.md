@@ -367,7 +367,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   read as `{ isServer: isServer }` is: what only the server uses of it is not sent. So are a key
   written as a text, and an object in `Object.freeze()`, `as Env` or `satisfies Env`. (#675)
 - A `tooltip` of several buttons goes to the one the pointer or the focus is on now. It stayed at
-  the first while it was shown. (#693)
+  the first while it was shown. One that your code opens as a button is tapped ("Copied!") is at that
+  button too, and not in the window's corner. (#693)
 - A `tooltip` shown by the keyboard's focus stays as the pointer passes over the button and leaves.
   (#702)
 - In Firefox, Back and Forward go to the page of the address at an entry the browser has lost

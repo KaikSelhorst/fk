@@ -688,7 +688,7 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([tip.value, shown("tip")]).toEqual([false, false]);
   });
 
-  describe("tooltip: one tip of several buttons", () => {
+  describe("tooltip: the button a tip is at", () => {
     const tip = signal(false);
     const over = (id: string) => fire($(id), "pointerenter", { bubbles: false, pointerType: "mouse" });
     const out = (id: string) => fire($(id), "pointerleave", { bubbles: false, pointerType: "mouse" });
@@ -787,6 +787,42 @@ describe.skipIf(!compiled)("components in the page", () => {
         await wait(120);
         expect([seen(), tip.value]).toEqual(["none", false]);
       }
+    });
+
+    test("one that no button shows, which the app opens, is seen at the button last hovered, focused or pressed, by a tap too (#693)", async () => {
+      const [hint, copied] = [signal(false), signal(false)];
+      const gone = signal(false);
+      let at: string | undefined;
+      await page(() => (
+        <main>
+          {() => !gone.value && <button id="a" shows={hint} onClick={() => (copied.value = true)}>Copy</button>}
+          <button id="b" shows={hint} onClick={() => (copied.value = true)}>Copy too</button>
+          <span id="hint" tooltip={hint} data-delay="0">Copy</span>
+          <span id="copied" tooltip={copied}>Copied!</span>
+        </main>
+      ));
+      const show = $("copied").showPopover;
+      $("copied").showPopover = function (o: { source?: { id: string } }) {
+        at = o?.source?.id;
+        show.call(this, o);
+      };
+      /** the button it is at, opened after `act` */
+      const after = async (act: () => unknown) => {
+        copied.value = false;
+        at = "none";
+        await act();
+        // (the button's own tip is shown, if it is)
+        await wait(5);
+        copied.value = true;
+        await wait(5);
+        return shown("copied") ? at : "none";
+      };
+      expect(await after(() => {})).toBeUndefined();
+      expect(await after(() => tap($("a")))).toBe("a");
+      expect(await after(() => tap($("b")))).toBe("b");
+      expect(await after(() => over("a"))).toBe("a");
+      expect(await after(async () => (await key("Tab"), $("b").focus()))).toBe("b");
+      expect(await after(() => (over("a"), (gone.value = true)))).toBeUndefined();
     });
   });
 

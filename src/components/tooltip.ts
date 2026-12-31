@@ -14,6 +14,8 @@ type Tip = {
 };
 /** Per signal, per value: its tip. */
 const tips = new WeakMap<object, Map<unknown, Tip>>();
+/** The button last used: a tip that none `shows`, which the app opens as it is pressed ("Copied!"), is seen at it. */
+let source: HTMLElement | undefined;
 /** When a tip was last seen (Infinity: one is). */
 let seen = 0;
 let esc: (() => void) | undefined;
@@ -89,7 +91,7 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
     if (!el.isConnected) return void queueMicrotask(() => el.isConnected && show());
     esc = () => set(false, 0);
     seen = Infinity;
-    (el.showPopover as (o?: { source?: HTMLElement }) => void)({ source: (at = x.of) });
+    (el.showPopover as (o?: { source?: HTMLElement }) => void)({ source: (at = x.of ?? source) });
   };
   effect(() => {
     if (on(s, value)) show();
@@ -127,7 +129,7 @@ export function $shows(b: HTMLElement, s: State, value?: unknown) {
     const x = tip();
     if (x === undefined) return;
     describe(x);
-    x.of = b;
+    source = x.of = b;
     if (!hover) x.held = b;
     // its wait on hover: data-delay in ms (600), under 2³¹ (a timer past it, Infinity's too, fires at once)
     const ms = +(x.el.getAttribute("data-delay") ?? 600);
@@ -151,10 +153,12 @@ export function $shows(b: HTMLElement, s: State, value?: unknown) {
     if (x?.held === b) x.held = undefined;
     if (x?.of === b) close();
   });
-  b.addEventListener("pointerdown", close);
+  // (a tap too, which opens none)
+  b.addEventListener("pointerdown", () => ((source = b), close()));
   later(() => (hear(b.ownerDocument), describe()));
   // gone while its tip is shown (or about to be): no pointerleave or blur will come, so the tip closes (#103)
   onCleanup(() => {
+    if (source === b) source = undefined;
     const x = tip();
     if (x?.held === b) x.held = undefined;
     if (x?.of === b) (x.of = x.held), x.set(!!x.held, 0);
