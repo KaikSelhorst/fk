@@ -1311,6 +1311,38 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([tip.value, shown("tip")]).toEqual([false, false]);
   });
 
+  test("tooltip: a row that goes with the focus on its button, with its tip, or that is made again: its signal off, and no tip as it comes back (#787)", async () => {
+    const all = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    for (const way of ["values", "no value"]) {
+      const [items, tip, one] = [signal(all), signal<number | boolean | null>(null), signal(false)];
+      await page(() => (
+        <main>
+          <button id="before">before</button>
+          <ul>{items.value.map((i) => way === "values"
+            ? <li><button id={`x${i.id}`} shows={tip} value={i.id}>x</button><span id={`t${i.id}`} tooltip={tip} value={i.id}>Delete</span></li>
+            : i.id === 2 && <li><button id="x2" shows={one}>x</button><span id="t2" tooltip={one}>Delete</span></li>)}</ul>
+        </main>
+      ));
+      const now = () => [way, tip.value, one.value, [1, 2, 3].filter((n) => $(`t${n}`) && shown(`t${n}`))];
+      const off = [way, null, false, []];
+      const on = way === "values" ? [way, 2, false, [2]] : [way, null, true, [2]];
+      const focus = async () => ($("before").focus(), await key("ArrowDown"), $("x2").focus(), await settle(), now());
+      expect(await focus()).toEqual(on);
+      items.value = all.filter((i) => i.id !== 2);
+      await settle();
+      expect(now()).toEqual(off);
+      items.value = all;
+      await settle();
+      expect(now()).toEqual(off);
+      // fetched again: the rows made again, the focus gone with its button
+      expect(await focus()).toEqual(on);
+      items.value = all.map((i) => ({ ...i }));
+      await settle();
+      expect(now()).toEqual(off);
+      stop!(), host.remove();
+    }
+  });
+
   describe("tooltip: the button a tip is at", () => {
     const tip = signal(false);
     const over = (id: string) => fire($(id), "pointerenter", { bubbles: false, pointerType: "mouse" });
