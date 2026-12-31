@@ -409,7 +409,7 @@ export default () => {
           [<code>modal</code>, <code>{"<dialog>"}</code>, "a signal", "open while the signal holds its value (is truthy, without one)"],
           [<code>opens</code>, <code>{"<button>"}</code>, "a signal", "sets the signal to its value (true, without one)"],
           [<code>closes</code>, <code>{"<button>"}</code>, "a signal", "sets the signal off, while it holds its value"],
-          [<code>value</code>, "all three", "any value, read once", "which dialog, of several on one signal"],
+          [<code>value</code>, "all three", "any value", "which dialog, of several on one signal"],
           [<code>closedby</code>, <code>{"<dialog>"}</code>, <code>"any" | "closerequest" | "none"</code>, "HTML's: what closes it (fk writes any)"],
           [<code>role="alertdialog"</code>, <code>{"<dialog>"}</code>, "", "a dialog that asks for an answer"],
           [<code>enter</code>, <code>{"<dialog>"}</code>, "a function of the element", "animates it each time it opens"],

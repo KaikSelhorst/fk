@@ -23,6 +23,7 @@ import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNod
 const MARK = "\uE000";
 const MARK_END = "\uE001";
 import { classify, type Expr } from "./live";
+import { Still } from "./still";
 import { matching, uncomment } from "./props";
 
 /** A string literal, alone (`"/"`). */
@@ -98,7 +99,7 @@ function listRoles(root: ElementNode): Map<ElementNode, string> {
 const lateDisabled = (el: ElementNode) => el.attrs.some((a) => a.kind === "spread" || (a.kind === "expr" && a.name === "disabled"));
 const codeOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).code;
 const nameOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).name;
-const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$details", "$value", "$class", "$attr", "$property", "$pick", "$on", "$listen", "$delegate", "$spread", "$live", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$value", "$val", "$class", "$attr", "$property", "$pick", "$on", "$listen", "$delegate", "$spread", "$live", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link", "$details"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
 const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$sui", "$text", "$Title", "$Html", "$Meta", "$Link"];
 
@@ -212,6 +213,13 @@ export class Codegen {
 
   /** the props' names of the components around the JSX being compiled (the scanner's) */
   propsNames: readonly string[] = [];
+  /** the module's stores, by name (the scanner's) */
+  stores: readonly string[] = [];
+  private still: Still | undefined;
+  /** Whether an element's `value`, at `at`, may change while it is there: see Still. */
+  private changes(code: string, at: number): boolean {
+    return !(this.still ??= new Still(this.src, this.stores, (n) => /^_\$p\d*$/.test(n) || n === "props" || this.propsNames.includes(n))).of(code, at);
+  }
 
   /**
    * Whether a member path is a prop (`p.label`, `_$p.label`): an expression of the parent's, maybe
@@ -571,17 +579,19 @@ export class Codegen {
    * own (a class, an hour): tied only to an element that was given them, which setProp notes on it (#643).
    * $spread knows nothing of them but to call it, last; the server's reads them as written.
    */
-  private uiRef(attrs: Attr[], isUi: (a: Attr) => boolean): { attrs: Attr[]; hidden: string; tie: string } {
+  private uiRef(attrs: Attr[], at: number, isUi: (a: Attr) => boolean): { attrs: Attr[]; hidden: string; tie: string } {
     const v = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "value");
     const vc = v === undefined ? "" : `, ${v.kind === "expr" ? `(${v.code})` : v.kind === "string" ? JSON.stringify(v.value) : "true"}`;
+    // (one that may change: followed, see $val)
+    const live = (code: string) => (v?.kind === "expr" && this.changes(v.code, at) ? `, _$val(() => ${code.slice(2)})` : code);
     // with a spread, which may bring what this component was given itself: that first, read from the props once
     // merged (see component)
     const spread = attrs.some((a) => a.kind === "spread");
     const ui = attrs.filter(isUi);
     // (a tip's alone, on what may be a field: see $value)
     const may = vc !== "" && mayOwn(attrs);
-    const given = may ? `, _$value(_el, () => ${vc.slice(2)}, _q)` : vc;
-    const calls = ui.map((a) => nameOf(a) === "open" ? `_$open(_el, () => (${codeOf(a)})${vc});` : `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${LIST.has(nameOf(a)) ? "" : given}); }`);
+    const given = live(may ? `, _$value(_el, () => ${vc.slice(2)}, _q)` : vc);
+    const calls = ui.map((a) => nameOf(a) === "open" ? `_$open(_el, () => (${codeOf(a)})${live(vc)});` : `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${LIST.has(nameOf(a)) ? "" : given}); }`);
     // `role="toolbar"`, `role="menubar"`: kept for the element, and its keys given to it
     for (const a of attrs) if (keyed(a)) calls.push(`${keyed(a)}(_el);`);
     for (const a of attrs) if (isMotion(a)) calls.push(`if (_el.$$${nameOf(a)}) _$${nameOf(a)}(_el, (${motionOf(a)}));`);
@@ -606,7 +616,7 @@ export class Codegen {
     const details = this.named.get(node.name) === "Dynamic" && node.attrs.some((a) => a.kind === "string" && a.name === "component" && a.value === "details");
     const ui = (a: Attr) => isUi(a) || (details && isOpen(a));
     if (!this.ssr && node.attrs.some((a) => ui(a) || isMotion(a) || keyed(a) !== null)) {
-      const r = this.uiRef(node.attrs, ui);
+      const r = this.uiRef(node.attrs, node.start, ui);
       node = { ...node, attrs: r.attrs };
       hidden = r.hidden;
       tie = r.tie;
@@ -755,18 +765,22 @@ export class Codegen {
       const motion: string[] = [];
       const valueAttr = el.attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "value");
       const ui = uiOn(el);
-      // a component's value is read once (it keys the signal's elements): one read from a signal is refused
+      // a component's value is what its element stands for (it keys the signal's elements): one read from a signal is refused
       const valueOwn = valued(el);
       if (valueAttr?.kind === "expr" && valueOwn && this.readsSignal(valueAttr.code, el.start))
         throw new Error(
           // (a destructured prop, as it was written)
-          `fk: value={${valueAttr.code.replace(/_\$p\d*\./g, "")}} on <${el.name}> (line ${this.src.slice(0, el.start).split("\n").length}) reads a signal, and ${nameOf(el.attrs.find((a) => ui(a) && !LIST.has(nameOf(a)))!)} reads its value once: ` +
-            "give it what the element stands for, which does not change (the item, its id: value={item}), not its position in a list",
+          `fk: value={${valueAttr.code.replace(/_\$p\d*\./g, "")}} on <${el.name}> (line ${this.src.slice(0, el.start).split("\n").length}) reads a signal, and ${nameOf(el.attrs.find((a) => ui(a) && !LIST.has(nameOf(a)))!)} takes what the element stands for: ` +
+            "the item or its id (value={item}), not its position in a list. In a component given the item as a prop, value={p.item.id} follows it",
         );
       let valueCode = "";
       if (valueAttr !== undefined && valueOwn) {
         const code = valueAttr.kind === "expr" ? valueAttr.code : valueAttr.kind === "string" ? JSON.stringify(valueAttr.value) : "true";
-        valueCode = `, ${el.name === "button" && el.attrs.some((a) => a.kind === "spread") && mayOwn(el.attrs) ? `_$value(${ref(path)}, ${value(`() => (${code})`)})` : value(code)}`;
+        const may = el.name === "button" && el.attrs.some((a) => a.kind === "spread") && mayOwn(el.attrs);
+        // (one that may change, `p.user.id`: followed, see $val)
+        const live = valueAttr.kind === "expr" && this.changes(code, el.start);
+        valueCode = may ? `_$value(${ref(path)}, ${value(`() => (${code})`)})` : live ? `v, ${values.push(code) - 1}` : value(code);
+        valueCode = `, ${live ? `_$val(${may ? `() => ${valueCode}` : valueCode})` : valueCode}`;
       }
       for (const a of el.attrs)
         if (isMotion(a)) motion.push(`_$${nameOf(a)}(${ref(path)}, ${value(motionOf(a))});`);

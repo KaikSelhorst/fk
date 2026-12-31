@@ -48,4 +48,5 @@ export { $tooltip, $shows } from "./components/tooltip";
 export { $toast } from "./components/toast";
 export { $details, $open } from "./components/details";
 export { $value } from "./components/shared";
+export { $val } from "./components/live";
 export { text as $text } from "./head";

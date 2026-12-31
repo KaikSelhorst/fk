@@ -395,7 +395,7 @@ export default () => {
           [<code>menu</code>, "any element", "a signal", "a menu, open while the signal holds its value (is truthy, without one)"],
           [<code>opens</code>, <code>{"<button>"}</code>, "a signal", "opens it, or closes it"],
           [<code>toggle</code>, "an item", "a signal", <>a checkbox item (see <a href="/components/toggle">Toggle</a>)</>],
-          [<code>value</code>, <code>menu</code>, "any value, read once", "which menu, of several on one signal"],
+          [<code>value</code>, <code>menu</code>, "any value", "which menu, of several on one signal"],
           [<code>role="menubar"</code>, "any element", "", "a menubar: its buttons one Tab stop, ← → between them, ↓ opening their menus"],
           [<code>contextmenu</code>, "any element", "a signal", "a right click, a long press or the ContextMenu key in it opens the menu of the same signal, where the pointer is. A field keeps its value"],
         ]}

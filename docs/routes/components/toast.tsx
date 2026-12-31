@@ -230,7 +230,7 @@ export default () => {
         head={["Attribute", "On", "Takes", "Does"]}
         rows={[
           [<code>toast</code>, "any element", "a signal (a list)", "takes its value out of the list once its time ends"],
-          [<code>value</code>, "the toast and its buttons", "any value, read once", "what the toast stands for: the item, a string"],
+          [<code>value</code>, "the toast and its buttons", "any value", "what the toast stands for: the item, a string"],
           [<code>data-duration</code>, "the toast", "ms", "its time: 5000 without; 0 or Infinity, until closed"],
           [<code>closes</code>, "a button in it", "the same signal", "takes it out now"],
         ]}

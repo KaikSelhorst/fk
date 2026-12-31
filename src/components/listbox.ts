@@ -6,7 +6,7 @@
 // the active one into view.
 import type { Asked } from "./popup";
 import { effect, onCleanup } from "../reactive";
-import { across, click, idOf, later, listsOf, tied, unsent, type State } from "./shared";
+import { across, click, idOf, keyed, later, listsOf, now, tied, unsent, type State } from "./shared";
 
 type Option = HTMLElement & { $v?: unknown };
 /** Per signal: its input (a combobox's) or its listbox, its list, its options by value, and how one is chosen (a listbox's). */
@@ -189,13 +189,21 @@ export function $listbox(box: HTMLElement, s: State) {
 export function $option(o: Option, s: State, value: unknown) {
   if (tied(o, "option")) return;
   const l = of(s);
-  o.$v = value;
   o.setAttribute("role", "option");
   idOf(o);
-  l.options.set(value, o);
+  keyed(value, (v) => {
+    l.options.set((o.$v = v), o);
+    // (run before `$v` is the next one)
+    onCleanup(() => void (l.options.get(o.$v) === o && l.options.delete(o.$v)));
+  });
+  // gone: pointed at no more (given another value, the effect below says it, and may have by now)
+  onCleanup(() => {
+    const owner = l.input ?? l.box;
+    if (owner?.getAttribute("aria-activedescendant") === idOf(o)) owner.removeAttribute("aria-activedescendant");
+  });
   // a combobox's: the pointer makes it active (a listbox's: a click chooses it, see $listbox)
-  o.addEventListener("mousemove", () => l.input !== undefined && s.peek() !== value && (s.value = value));
-  let first = true;
+  o.addEventListener("mousemove", () => l.input !== undefined && s.peek() !== o.$v && (s.value = o.$v));
+  let last: unknown = o;
   listsOf(l, () => l.options.values(), "listbox", (p, i) => {
     unsent(i, p ?? i);
     if (p === null) return;
@@ -206,24 +214,20 @@ export function $option(o: Option, s: State, value: unknown) {
     if (!tied(p, "press")) p.addEventListener("mousedown", (e) => l.input?.matches(":focus") && !(e.target as Element).closest("input,select,textarea") && e.preventDefault());
   });
   effect(() => {
-    const active = s.value === value;
+    const v = now(value, true);
+    const active = s.value === v;
     o.setAttribute("aria-selected", String(active));
     const owner = l.input ?? l.box;
     if (active) {
       owner?.setAttribute("aria-activedescendant", idOf(o));
-      // into view when it becomes active, not as the list is made; but in a popover that is open, its options come
-      // after it (loaded as it opens, #655)
+      // into view when it becomes active, not as the list is made, or as this one becomes the active one's; but in a
+      // popover that is open, its options come after it (loaded as it opens, #655)
       const seen = () => o.scrollIntoView({ block: "nearest" });
-      if (!first) seen();
-      else later(() => l.box?.closest("[popover]")?.matches(":popover-open") && seen());
+      if (last === v) seen();
+      else if (last === o) later(() => l.box?.closest("[popover]")?.matches(":popover-open") && seen());
     }
     // no longer: pointed at no more (unless another took it already)
     else if (owner?.getAttribute("aria-activedescendant") === idOf(o)) owner.removeAttribute("aria-activedescendant");
-    first = false;
-  });
-  onCleanup(() => {
-    if (l.options.get(value) === o) l.options.delete(value);
-    const owner = l.input ?? l.box;
-    if (owner?.getAttribute("aria-activedescendant") === idOf(o)) owner.removeAttribute("aria-activedescendant");
+    last = v;
   });
 }

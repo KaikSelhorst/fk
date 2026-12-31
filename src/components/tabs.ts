@@ -3,7 +3,7 @@
 // aria-selected, aria-controls, the panels' `hidden`, one tab in the Tab order and the arrow keys.
 import { decodedHash } from "../elements";
 import { effect, onCleanup } from "../reactive";
-import { across, click, idOf, listsOf, plain, tied, type State } from "./shared";
+import { across, click, idOf, keyed, listsOf, now, plain, tied, type State } from "./shared";
 
 /** Per signal, per value: its tab and its panel, to tie together (aria-controls, aria-labelledby). */
 const pairs = new WeakMap<object, Map<unknown, [Element?, Element?]>>();
@@ -12,21 +12,23 @@ const pairs = new WeakMap<object, Map<unknown, [Element?, Element?]>>();
 const tie = (el: Element | undefined, name: string, other: Element | undefined) =>
   el && (other ? el.setAttribute(name, idOf(other)) : el.getAttribute(name)?.startsWith("fk-") && el.removeAttribute(name));
 
-function pair(s: State, value: unknown, el: Element, at: 0 | 1) {
+function pair(s: State, of: unknown, el: Element, at: 0 | 1) {
   const m = pairs.get(s) ?? (pairs.set(s, new Map()), pairs.get(s)!);
-  const p = m.get(value) ?? (m.set(value, []), m.get(value)!);
-  p[at] = el;
   // the server's id, already another's: each `renderToString` counts from 1, and the page has two of them (#662)
   const id = el.getAttribute("id");
   if (id?.startsWith("fk-s") && ((el.getRootNode() as Partial<Document>).getElementById?.(id) ?? el) !== el) el.removeAttribute("id");
-  const sync = () => (tie(p[0], "aria-controls", p[1]), tie(p[1], "aria-labelledby", p[0]));
-  sync();
-  onCleanup(() => {
-    if (p[at] !== el) return;
-    p[at] = undefined;
+  keyed(of, (value) => {
+    const p = m.get(value) ?? (m.set(value, []), m.get(value)!);
+    p[at] = el;
+    const sync = () => (tie(p[0], "aria-controls", p[1]), tie(p[1], "aria-labelledby", p[0]));
     sync();
-    // both gone (a list's row): its value not kept (#603)
-    if (!p[0] && !p[1] && m.get(value) === p) m.delete(value);
+    onCleanup(() => {
+      if (p[at] !== el) return;
+      p[at] = undefined;
+      sync();
+      // both gone (a list's row): its value not kept (#603)
+      if (!p[0] && !p[1] && m.get(value) === p) m.delete(value);
+    });
   });
 }
 
@@ -78,16 +80,19 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
   if (tied(b, "tab")) return;
   plain(b);
   b.setAttribute("role", "tab");
-  click(b, () => (s.value = value));
+  click(b, () => (s.value = now(value)));
   b.addEventListener("keydown", keys);
   pair(s, value, b, 0);
   listsOf(pairs.get(s)!, () => tabsOf(s), "tablist");
+  let was: boolean | undefined;
   effect(() => {
-    const selected = s.value === value;
-    b.setAttribute("aria-selected", String(selected));
+    const selected = s.value === now(value, true);
+    // (as it was: where `reach` left it, which may be the way in with none selected)
+    if (selected === was) return;
+    b.setAttribute("aria-selected", String((was = selected)));
     // one tab in the Tab order: the selected one; the arrows move between them
     b.tabIndex = selected ? 0 : -1;
-    if (!selected) reach(s);
+    reach(s);
   });
   // disabled or enabled again (as a toolbar's controls, #99)
   new MutationObserver(() => reach(s)).observe(b, { attributes: true, attributeFilter: ["disabled"] });
@@ -107,8 +112,8 @@ export function $tabpanel(p: HTMLElement, s: State, value: unknown) {
   // in the Tab order, so a panel with nothing to focus in it is reached from its tab (the APG's), unless the app said
   if (!p.hasAttribute("tabindex")) p.tabIndex = 0;
   pair(s, value, p, 1);
-  effect(() => (p.hidden = s.value !== value));
-  const show = () => (s.value = value);
+  effect(() => (p.hidden = s.value !== now(value, true)));
+  const show = () => (s.value = now(value));
   // the address names what is in it (`#api-keys`): selected, as the browser opens a <details>, for a link clicked (its
   // popstate comes before the browser scrolls there), and as the panel is made, for a page opened at it (#707)
   const w = window;
@@ -140,7 +145,7 @@ export function $tabpanel(p: HTMLElement, s: State, value: unknown) {
       requestAnimationFrame(() => {
         wrong = null;
         p.removeEventListener("focusin", show);
-        p.hidden = s.peek() !== value;
+        p.hidden = s.peek() !== now(value);
       });
     },
     true,
