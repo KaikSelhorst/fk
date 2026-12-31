@@ -143,6 +143,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that fails with nothing to wait for gives the page its status. A fallback that
   fails shows the `ErrorBoundary` around it. +92 B gzip in an app with a
   `<Suspense>` that hydrates. (#437)
+- `menu`: items that come after it opens, or are made again while it is open, take the focus: the
+  first, or the one in the place of the item that had it. It was lost, and no key worked. (#648)
 - Hydration: an `ErrorBoundary` whose content fails (on the server too, or in the
   browser only) shows its fallback alone; what the content had taken over stayed
   beside it, and in production the content's click could run from the fallback's

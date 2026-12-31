@@ -203,11 +203,12 @@ describe.skipIf(!compiled)("components in the page", () => {
       await settle();
       expect([open.value, active()]).toEqual([false, "view"]);
       saving.value = false;
-      // that item gone since: from the first, and from the last
-      for (const [k, to] of [["ArrowDown", "new"], ["ArrowUp", "close"]] as const) {
+      // that item gone since: the one in its place has the focus (#648)
+      for (const [k, to] of [["ArrowDown", "close"], ["ArrowUp", "new"]] as const) {
         await save();
         gone.value = true;
         await settle();
+        expect(active()).toBe("full");
         await key(k);
         expect([k, active()]).toEqual([k, to]);
         await key("Escape");
@@ -215,6 +216,85 @@ describe.skipIf(!compiled)("components in the page", () => {
         await settle();
       }
     });
+
+  test("menu: items that come after it opens, made again, or gone: the focus is on the one in their place; none, on the menu (#648)", async () => {
+    const [open, all, off, sub, again, deep] = [signal(false), signal<{ id: string }[]>([]), signal(false), signal(false), signal(false), signal<string[]>(["x"])];
+    const items = (...ids: string[]) => ids.map((id) => ({ id }));
+    await page(() => (
+      <main>
+        <button id="b" opens={open}>Actions</button>
+        <div id="m" menu={open}>{all.value.map((i) => <button id={i.id} disabled={off.value}>{i.id}</button>)}</div>
+        <button id="c" opens={sub}>More</button>
+        <div id="n" menu={sub}>
+          <button id="first">First</button>
+          <button id="to" opens={again}>To</button>
+          <div id="s" menu={again}>{deep.value.map((id) => <button id={id}>{id}</button>)}</div>
+        </div>
+      </main>
+    ));
+    $("b").focus();
+    await key("Enter");
+    await settle();
+    expect([open.value, active()]).toEqual([true, "m"]);
+    // (no item yet: no key scrolls the page)
+    for (const k of ["ArrowDown", "ArrowUp", "Home", "End"]) expect([k, (await key(k)).defaultPrevented]).toEqual([k, true]);
+    all.value = items("rename", "share", "delete");
+    await settle();
+    expect(active()).toBe("rename");
+    await key("ArrowDown");
+    // the list fetched again, as new elements
+    all.value = items("rename", "share", "delete");
+    await settle();
+    expect(active()).toBe("share");
+    // emptied first
+    all.value = [];
+    await settle();
+    expect(active()).toBe("m");
+    all.value = items("rename", "share", "delete");
+    await settle();
+    expect(active()).toBe("share");
+    // the one with the focus gone: the next one, the last one if none is after it
+    all.value = all.value.filter((i) => i.id !== "share");
+    await settle();
+    expect(active()).toBe("delete");
+    all.value = all.value.filter((i) => i.id !== "delete");
+    await settle();
+    expect(active()).toBe("rename");
+    // others come: it stays
+    all.value = [...items("new"), ...all.value];
+    await settle();
+    expect(active()).toBe("rename");
+    // closed: nothing takes the focus; opened again: the first, all disabled until loaded
+    await key("Escape");
+    await settle();
+    all.value = items("a", "b2");
+    await settle();
+    expect(active()).toBe("b");
+    off.value = true;
+    await key("Enter");
+    await settle();
+    expect(active()).toBe("m");
+    off.value = false;
+    await settle();
+    expect(active()).toBe("a");
+    await key("Escape");
+    await settle();
+    // a submenu the pointer opened: the focus stays on its item as what is in it changes
+    await tap($("c"));
+    await settle();
+    await key("ArrowDown");
+    fire($("to"), "pointermove", { pointerType: "mouse" });
+    await new Promise((r) => setTimeout(r, 180));
+    expect([again.value, active()]).toEqual([true, "to"]);
+    deep.value = ["y", "z"];
+    await settle();
+    expect(active()).toBe("to");
+    await key("ArrowRight");
+    expect(active()).toBe("y");
+    deep.value = ["w"];
+    await settle();
+    expect(active()).toBe("w");
+  });
 
   test("menu: a letter with Ctrl, Meta or Alt is the page's shortcut, not the menu's typeahead (#235)", async () => {
     const open = signal(false);
