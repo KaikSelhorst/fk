@@ -19,6 +19,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `ref` of its own (`<button {...p} ref={own}>`), and when it adds one itself (`shows`, for a
   tip): only the last of them was tied, and nothing said so. They are tied once the
   element has its other props, as an `id` written after the spread. (#698)
+- `open={signal}` given to a component (`<Section open={faq} value="returns">`) works once it
+  spreads its props on a `<details>`: every section was open, and the signal never
+  followed. On `<Dynamic component="details">` too; with a tag that is not written there
+  (`component={tag}`) it does not, and `fk dev` says so. (#699)
 - `href()`, `redirect()`, `navigate()`, `<Navigate>` and `api`: a `[...rest]` that
   starts with `/` no longer goes to another site (`//evil.com`, from a request's
   `/%2Fevil.com`): its leading slashes are dropped. An empty `[param]`, which made

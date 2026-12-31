@@ -158,6 +158,23 @@ export default () => {
         <details open={more}>…</details>
       `}</Code>
 
+      <h3>A section of your own</h3>
+      <p>
+        Its summary, its icon and its classes written once: <code>open</code> and <code>value</code> given to the component go to the{" "}
+        <code>{"<details>"}</code> it spreads its props on.
+      </p>
+      <Code>{`
+        const Section = ({ title, children, ...props }: Props) => (
+          <details class="card" {...props}>
+            <summary>{title}</summary>
+            {children}
+          </details>
+        );
+
+        <Section title="Shipping" open={faq} value="shipping">…</Section>
+        <Section title="Returns" open={faq} value="returns">…</Section>
+      `}</Code>
+
       <h3>Without a signal</h3>
       <p class="note">
         If your app never reads which section is open, HTML does one-at-a-time alone: the same <code>name</code> on each{" "}

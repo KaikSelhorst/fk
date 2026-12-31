@@ -1,5 +1,6 @@
 import { signal } from "fk";
 
+const Section = ({ title, ...p }: any) => <details class="card" {...p}><summary>{title}</summary></details>;
 const Tab = (p: any) => <button class="tab" {...p} />;
 
 export function Page() {
@@ -34,6 +35,7 @@ export function Page() {
       <span tooltip={tip}>Saves</span>
       <details open={faq} value="shipping"><summary>Shipping</summary></details>
       <details open={faq} value="returns"><summary>Returns</summary></details>
+      <Section title="Shipping" open={faq} value="shipping" /><Section title="Returns" open={faq} value="returns" /><Section title="Plain" open />
       <button toggle={formats} value="bold">B</button>
       <button toggle={formats} value="italic">I</button>
       <ul>
@@ -161,3 +163,5 @@ export function Tabs() {
     </main>
   );
 }
+/** An accordion whose sections are a component's (#699). */
+export const Sections = (p: { faq: any }) => <main><Section title="A" id="a" open={p.faq} value="a" /><Section title="B" id="b" open={p.faq} value="b" /></main>;

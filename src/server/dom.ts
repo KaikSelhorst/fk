@@ -230,9 +230,11 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
   let s = "";
   // a <button> with no type: `type="button"` from its component's attribute, once (see $sui)
   let typed = tag !== "button" || props.type != null;
+  // (`open` is one on a <details> alone, given a signal; else HTML's attribute)
+  const isUi = (k: string) => UI.has(k) || (k === "open" && tag === "details");
   // a component's value: what the element stands for in its signal, not its attribute (a combobox's alone
   // is the input's; a field's with a tip or a context menu only, the field's)
-  const valued = Object.keys(props).some((k) => UI.has(k) && k !== "combobox" && k !== "listbox" && (props[k] as { peek?: unknown } | null)?.peek !== undefined && !(BESIDE.has(k) && ownsValue(tag, props.name != null)));
+  const valued = Object.keys(props).some((k) => isUi(k) && k !== "combobox" && k !== "listbox" && (props[k] as { peek?: unknown } | null)?.peek !== undefined && !(BESIDE.has(k) && ownsValue(tag, props.name != null)));
   for (const k of Object.keys(props)) {
     if (SKIP.has(k) || ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on…, any case (HTML reads ONCLICK as onclick) */ || !named(k)) continue;
     // a default is the attribute HTML has for it (as the compiler writes it); the value itself wins
@@ -243,7 +245,7 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
     const signal = (props[k] as { peek?: unknown } | null)?.peek !== undefined;
     if (k === "value" && valued) continue;
     if (k === "class") s += $scls(props[k]);
-    else if ((UI.has(k) || k === "popover") && signal) {
+    else if ((isUi(k) || k === "popover") && signal) {
       const ui = $sui(k, props[k], props.value, typed, props.id != null, props.tabindex != null || props.tabIndex != null, props["data-popover"] === "manual");
       typed ||= ui.startsWith(' type="button"');
       s += ui;
