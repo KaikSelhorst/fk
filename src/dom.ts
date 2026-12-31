@@ -43,7 +43,7 @@ import {
   type Reactive,
   type Signal,
 } from "./reactive";
-import { dynamicScript, isMarkup, PROPERTIES, URL_ATTRS, baseUrl, cssKey, enumerated, markupWarning, named, scriptUrl, scriptUrlWarning } from "./elements";
+import { dynamicScript, isMarkup, PROPERTIES, UI, URL_ATTRS, baseUrl, cssKey, enumerated, markupWarning, named, scriptUrl, scriptUrlWarning } from "./elements";
 import { DELEGATED } from "./events";
 import { plainChildren, prop, readThrough, urlOrValue } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
@@ -1207,6 +1207,15 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
   return el;
 }
 
+/**
+ * In development: a component's attribute that the compiler did not see. Nothing ties it, as an app that writes none
+ * carries none of them; the server's HTML has its roles, so the page looks right (#701).
+ */
+function untied(el: Element, key: string, value: unknown) {
+  if (UI.has(key) && isSignal(typeof value === "function" ? untrack(value as () => unknown) : value))
+    console.warn(`fk: <${el.localName} ${key}> does nothing: ${key} came in an object spread on it, or through the JSX runtime. Write ${key}={…} on the element or its component, in a module built with fk's plugin (fk dev, fk build; in tests, its preload)`);
+}
+
 function setProp(el: Element, key: string, value: unknown, svg: boolean) {
   // enter and leave are the compiler's (see $enter, $leave), never attributes: noted, for the `$tie` of a component
   // that was given them to tie them to this element (see uiRef in codegen.ts, #643)
@@ -1261,6 +1270,7 @@ function setProp(el: Element, key: string, value: unknown, svg: boolean) {
     }
     return;
   }
+  if (process.env.NODE_ENV !== "production") untied(el, key, value);
   // (a spread's key may be any text: setAttribute would throw, and stop the page)
   if (!named(key)) return;
   value = urlOrValue(value);
@@ -2144,6 +2154,7 @@ function setLive(el: Element, from: Bag, svg: boolean, hasChildren: boolean): tr
       const read = () => live.get(own, k);
       let d = Object.getOwnPropertyDescriptor(own, k);
       if (d === undefined || d.get !== undefined) {
+        if (process.env.NODE_ENV !== "production") untied(el, k, read);
         d = { get: k === "ref" || k === "$tie" || k === "children" ? read : () => plain(k, read()), enumerable: true };
         if (/^on/i.test(k)) {
           // (a string, never set: said once, by setProp)

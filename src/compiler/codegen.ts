@@ -9,7 +9,7 @@
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
 
 import { DELEGATED } from "../events";
-import { BESIDE, LF_TAGS, isMarkup, ownsValue, URL_ATTRS, baseUrl, enumerated } from "../elements";
+import { BESIDE, LF_TAGS, isMarkup, ownsValue, UI, URL_ATTRS, baseUrl, enumerated } from "../elements";
 import { AMBIGUOUS_TAGS, an, canNest, misnested, cleanText, attrValue, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
 
 /** JSX text as JSX reads it: whitespace rules on the raw text, then character references decoded (as Bun does). */
@@ -27,11 +27,6 @@ import { matching, uncomment } from "./props";
 
 /** A string literal, alone (`"/"`). */
 const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
-/**
- * The components' attributes (src/components/, GUIDELINES.md "Components"): each given a signal,
- * on the platform's element; `popover` too, given an expression (a string is HTML's attribute).
- */
-const UI = new Set(["modal", "popover", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "listbox", "option", "menu", "tooltip", "shows", "toast", "contextmenu"]);
 /** A list's attribute (a combobox's input, a listbox): its element stands for no value, its `value` is its own. */
 const LIST = new Set(["combobox", "listbox"]);
 const isUi = (a: Attr): boolean => a.kind === "expr" && UI.has(a.name);
