@@ -516,6 +516,33 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([prefs.value, $("d").open]).toEqual([false, false]);
   });
 
+  test("dialog: its heading names it each time it opens, one made again too; the name the app gave it is kept (#612)", async () => {
+    const person = signal<{ name: string } | null>(null), own = signal(false), label = signal(false);
+    await page(() => (
+      <main>
+        <dialog id="d" modal={person}>{person.value && <><h2>{person.value.name}</h2><button>Close</button></>}</dialog>
+        <h2 id="mine">Mine</h2>
+        <dialog id="o" modal={own} aria-labelledby="mine">{own.value && <h2>Its own</h2>}</dialog>
+        <dialog id="l" modal={label} aria-label="Named">{label.value && <h2>Heading</h2>}</dialog>
+      </main>
+    ));
+    const name = (id: string) => document.getElementById($(id).getAttribute("aria-labelledby"))?.textContent ?? null;
+    for (const who of ["Ada", "Grace", "Ada"]) {
+      person.value = { name: who };
+      await settle();
+      expect([who, $("d").open, name("d")]).toEqual([who, true, who]);
+      person.value = null;
+      await settle();
+    }
+    for (const n of [1, 2]) {
+      own.value = label.value = true;
+      await settle();
+      expect([n, name("o"), $("l").getAttribute("aria-labelledby")]).toEqual([n, "Mine", null]);
+      own.value = label.value = false;
+      await settle();
+    }
+  });
+
   test("dialog: a file input's cancel in it (its picker dismissed) closes only the picker; Esc still closes the dialog (#604)", async () => {
     for (const closedby of ["any", "none"] as const) {
       const open = signal(false);
