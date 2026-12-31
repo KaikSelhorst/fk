@@ -4,7 +4,7 @@
 // written in a menu, opened by one of its items, is a submenu: → opens it, ← and Esc close it, the
 // pointer resting on its item opens it, and an item chosen in it closes every menu it is in.
 import { $popover, backOf } from "./popup";
-import { across, click, off, on, tied, type State } from "./shared";
+import { across, click, later, off, on, tied, unsent, type State } from "./shared";
 
 type Menu = HTMLElement & { $r?: HTMLElement; $i?: () => HTMLElement[]; $q?: boolean; $f?: () => void; $p?: () => void };
 
@@ -25,7 +25,14 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   // its own items, not a menu's in it: each given its role and out of the Tab order (one added while it
   // is open too); the keys move through those not disabled
   const own = () => [...el.querySelectorAll<HTMLElement>("button,a[href],[role^=menuitem]")].filter((i) => i.closest("[role=menu]") === el);
+  // which of them send a form (see unsent): one in this menu, or in the menu it is a submenu of (once it is in it)
+  const forms = () => {
+    let top: Element = el;
+    for (let p: Element | null | undefined = el; p?.getAttribute("role") === "menu"; p = p.parentElement?.closest("[popover],dialog")) top = p;
+    for (const i of own()) unsent(i, top);
+  };
   const prepare = () => {
+    later(forms);
     for (const i of own()) {
       i.tabIndex = -1;
       if (i.hasAttribute("role")) continue;

@@ -483,6 +483,12 @@ class MElement extends MNode {
     v ? this.setAttribute("hidden", "") : this.removeAttribute("hidden");
   }
   private own?: boolean;
+  /** a form control's: the one its `form` names, else the one around it */
+  get form(): MElement | null | undefined {
+    if (!FORM.has(this.localName)) return undefined;
+    const id = this.getAttribute("form");
+    return id === null ? this.closest("form") : ((this.getRootNode() as any).getElementById?.(id) ?? null);
+  }
   /** a form control's reflects its attribute; any other element's is its own property */
   get disabled(): boolean {
     return FORM.has(this.localName) ? this.hasAttribute("disabled") : !!this.own;

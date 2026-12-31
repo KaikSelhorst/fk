@@ -27,6 +27,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   property or none, as in the browser: `red;position:fixed` set the others too, and
   a quote or a bracket not closed took the properties after it. Left out of the HTML,
   with a warning in development; `!important` too, which only the server applied. (#416)
+- `menu`, `option`: an item or an option on a `<button>` does not send the form its list is in.
+  Choosing one sent it, and Enter in a field chose the first one, with the menu or the list
+  closed. One with a `type`, a `name`, a `form`, a `formaction`, or a form of its own in the
+  list, stays as written. (#654, #695)
 - Sessions: with two processes on one `sqliteStore()` file (two instances, a new
   version starting while the old one stops), each waits its turn, 5 s at most; a
   request that met the other's write was a 500, `database is locked`. (#417)
