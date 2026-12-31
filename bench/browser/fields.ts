@@ -38,10 +38,14 @@ const Check = (p: { name: string; type: "checkbox" | "radio"; value?: string }) 
 const Pick = (p: { name: string; value?: string; multiple?: boolean; size?: number }) => (
   <select name={p.name} value={p.value} multiple={p.multiple} size={p.size}>{["S", "M"].map((o) => <option value={undefined}>{o}</option>)}</select>
 );
+const Written = (p: { name: string; value?: string; multiple?: boolean }) => (
+  <select name={p.name} value={p.value} multiple={p.multiple}><option value="">Choose one</option><option selected>S</option><option>M</option><option selected={p.multiple}>L</option></select>
+);
 export default () => (
   <form>
     <Check name="check" type="checkbox" /><Check name="radio" type="radio" />
     <Pick name="pick" /><Pick name="many" multiple /><Pick name="list" size={3} />
+    <Written name="written" /><Written name="all" multiple />
     <progress value={undefined} />
   </form>
 );`,

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fk } from "../src/build/plugin";
 import { batch, context, Dynamic, effect, For, render, signal, onCleanup, untrack } from "fk";
+import type { Children } from "fk";
 
 describe("dom", () => {
   test("a child's effect that writes what the region around it read, as it is made: shown (#275)", () => {
@@ -270,6 +271,33 @@ describe("dom", () => {
     const root = container();
     const stop = render(<form><Pick /><Pick multiple /><Pick size={3} /><Pick multiple pick="M" /></form>, root);
     expect([...root.querySelectorAll("select")].map((el) => (el.selectedIndex < 0 ? null : el.value))).toEqual(["S", null, null, "M"]);
+    stop();
+  });
+  test("a <select> given no value has the options written `selected`, as the server's HTML (#769)", () => {
+    const value = signal<string | undefined>(undefined);
+    const Pick = (p: { value?: string; multiple?: boolean; size?: number; children?: Children }) => <select value={p.value} multiple={p.multiple} size={p.size}>{p.children}</select>;
+    const plans = signal(["Free", "Team"]);
+    const root = container();
+    const stop = render(
+      <form>
+        <Pick><option>Free</option><option selected>Team</option><option>Company</option></Pick>
+        <Pick><option value="">Choose one</option><option selected>Team</option></Pick>
+        <Pick multiple><option selected>a</option><option>b</option><option selected>c</option></Pick>
+        <Pick size={3}><option>a</option><option selected>b</option></Pick>
+        <select value={value}><option>a</option><option selected>b</option><option>c</option></select>
+        <Pick>{() => plans.value.map((p) => <option selected={p === "Team"}>{p}</option>)}</Pick>
+        <Pick value="Company"><option>Free</option><option selected>Team</option><option>Company</option></Pick>
+      </form>,
+      root,
+    );
+    const selects = [...root.querySelectorAll("select")] as HTMLSelectElement[];
+    const chosen = () => selects.map((el) => [...el.selectedOptions].map((o) => o.value).join());
+    expect(chosen()).toEqual(["Team", "Team", "a,c", "b", "b", "Team", "Company"]);
+    // given one, then none again: the first, the app has none for it now
+    value.value = "c";
+    expect(chosen()[4]).toBe("c");
+    value.value = undefined;
+    expect(chosen()[4]).toBe("a");
     stop();
   });
   test("a server function given as a value is never called: a form's action is its URL (#490)", () => {

@@ -719,8 +719,8 @@ function stays(el: Element, key: string, value: unknown): boolean {
   else if (el.nodeName === "SELECT") {
     const options = [...(el as HTMLSelectElement).options];
     const given = options.find((o) => o.defaultSelected);
-    // (no value yet, `undefined`: the server marks no option, and here it is "", which an option may have)
-    sent = (given === undefined && value === "") || options.find((o) => o.value === String(value)) === given;
+    // (null: no value given, so none is written; "", which no option may have: the server marks none)
+    sent = value === null || (given === undefined && value === "") || options.find((o) => o.value === String(value)) === given;
   } else sent = String(value) === (el as HTMLInputElement).defaultValue;
   if (!sent) changed.delete(f);
   return sent;
@@ -1769,17 +1769,21 @@ function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
     if (key === "value" && valued(el)) return (el as unknown as Element).removeAttribute(key);
     value = key === "preservesPitch" ? true : key === "volume" || key.endsWith("aybackRate") ? 1 : "";
   }
-  if (hy !== null && hy.stays(el as unknown as Element, key, value)) value = el[key];
-  else if (key !== "value" || el.nodeName !== "INPUT" || !typing(el as unknown as HTMLInputElement, value)) el[key] = value;
+  // a <select> made with no value given: the browser's to choose (an option written `selected`, else the first), as in
+  // the server's HTML
+  const own = none && key === "value" && el.nodeName === "SELECT" && !("$$value" in el);
+  if (hy !== null && hy.stays(el as unknown as Element, key, own ? null : value)) value = el[key];
+  else if (!own && (key !== "value" || el.nodeName !== "INPUT" || !typing(el as unknown as HTMLInputElement, value))) el[key] = value;
   // a <select>'s value: kept, and set again when its children change (its options come
   // after it, load later, or are made again: the selected one gone, the browser picks the first)
   if (key === "value" && el.nodeName === "SELECT") {
     // the reader's pick replaces it (a change of options keeps their choice)
     if (!("$$value" in el)) (el as unknown as Element).addEventListener("change", picked);
-    el.$$value = value === "" ? undefined : value;
-    // with no value given and no option of "", the first one, as in the server's HTML (which marks none)
+    // (null: none given yet)
+    el.$$value = value !== "" ? value : own ? null : undefined;
+    // back to no value, with no option of "": the first one
     const s = el as unknown as HTMLSelectElement;
-    if (none && s.selectedIndex < 0 && !listed(s)) s.selectedIndex = [...s.options].findIndex((o) => !o.matches(":disabled"));
+    if (none && !own && s.selectedIndex < 0 && !listed(s)) s.selectedIndex = [...s.options].findIndex((o) => !o.matches(":disabled"));
   }
   else if (key === "value" && el.nodeName === "INPUT") hold(el, value);
 }
@@ -1819,11 +1823,12 @@ function asDefault(el: Bag, key: string, late = false) {
   if (key.startsWith("default")) el["$$" + key.toLowerCase()] = true;
   if ((key !== "value" && key !== "checked" && key !== "selected") || (hy === null && !late && el.isConnected)) return;
   if (key === "value" && el.nodeName === "SELECT") {
+    // (no value given: what is chosen is no default, the server marks none either)
+    if (el.$$value === null) return;
     const o = (el as unknown as HTMLSelectElement).selectedOptions[0];
     // (none yet: its options come after, see selectPending)
     el.$$due = o === undefined;
-    // (the first one, with no value given, is no default: the server marks none either)
-    if (o !== undefined && hy === null && (el.$$value !== undefined || o.value === "")) o.defaultSelected = true;
+    if (o !== undefined && hy === null) o.defaultSelected = true;
   } else if (hy !== null || el["$$default" + key]) return;
   else if (key === "checked") el.defaultChecked = el.checked;
   else if (key === "selected") el.defaultSelected = el.selected;
@@ -1842,7 +1847,7 @@ function picked(this: Bag) {
 /** Sets a <select>'s value again (see setProperty) once its options changed, if it is not the one selected. */
 function selectPending(el: Node) {
   const v = (el as unknown as Bag).$$value;
-  if (v !== undefined && (el as unknown as Bag).value !== String(v)) (el as unknown as Bag).value = v;
+  if (v != null && (el as unknown as Bag).value !== String(v)) (el as unknown as Bag).value = v;
   if ((el as unknown as Bag).$$due) asDefault(el as unknown as Bag, "value", true);
 }
 
@@ -1869,10 +1874,11 @@ function setAttribute(el: Element, key: string, value: unknown) {
     (el as unknown as Bag).value = (el as unknown as Bag).$$value;
     hold(el as unknown as Bag, (el as unknown as Bag).$$value);
   }
-  // a <select> being made whose options came before its `multiple` or `size`: the browser chose the first by then
+  // a <select> being made whose options came before its `multiple` or `size`: the browser chose one by then, the first
+  // or the last written `selected`. In a list, those written so, all of them, or none
   if ((key === "multiple" || key === "size") && el.nodeName === "SELECT" && !el.isConnected) {
     const s = el as HTMLSelectElement;
-    if (listed(s) && (el as unknown as Bag).$$value === undefined && ![...s.options].some((o) => o.defaultSelected)) s.selectedIndex = -1;
+    if (listed(s) && (el as unknown as Bag).$$value == null) for (const o of s.options) o.selected = o.defaultSelected;
   }
 }
 

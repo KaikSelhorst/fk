@@ -1702,7 +1702,7 @@ function formValue(el: MElement) {
       set: (v: unknown) => {
         const s = select();
         if (s === null) (el as any).picked = v === true;
-        else if (v === true) s.selectedIndex = s.options.indexOf(el);
+        else s.pick(el, v === true);
       },
     });
     return;
@@ -1739,13 +1739,23 @@ function formValue(el: MElement) {
     },
   });
   Object.defineProperty(el, "options", { get: options });
-  Object.defineProperty(el, "selectedIndex", { get: () => options().indexOf(shown()!), set: (i: number) => (chosen = options()[i] ?? null) });
-  Object.defineProperty(el, "selectedOptions", { get: () => options().filter((o) => o === shown()) });
+  // (with `multiple`: each one chosen; until one is, those written `selected`)
+  let many: Set<MElement> | undefined;
+  const all = () => (many === undefined ? options().filter((o) => (chosen === undefined ? o.hasAttribute("selected") : o === chosen)) : options().filter((o) => many!.has(o)));
+  const several = () => el.hasAttribute("multiple");
+  Object.defineProperty(el, "selectedIndex", { get: () => options().indexOf(several() ? all()[0]! : shown()!), set: (i: number) => ((chosen = options()[i] ?? null), (many = undefined)) });
+  Object.defineProperty(el, "selectedOptions", { get: () => (several() ? all() : options().filter((o) => o === shown())) });
+  (el as any).pick = (o: MElement, on: boolean) => {
+    if (several()) (many = new Set(all())), many[on ? "add" : "delete"](o);
+    else if (on) chosen = o;
+    // (none chosen: one that is no list shows its first again)
+    else if (shown() === o) chosen = list() ? null : undefined;
+  };
   const insert = MNode.prototype.insertBefore;
   el.insertBefore = function (n: MNode, ref: MNode | null) {
     const r = insert.call(el, n, ref);
     if (chosen === null && n instanceof MElement) chosen = undefined; // options added: the first shows
-    for (const o of options() as any[]) if (o.picked) (chosen = o), (o.picked = false);
+    for (const o of options() as any[]) if (o.picked) (el as any).pick(o, true), (o.picked = false);
     return r;
   };
 }
