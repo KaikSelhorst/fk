@@ -170,9 +170,9 @@ Any API, new or one being reviewed, goes through these steps:
 4. **The cost.** Bytes for apps without it (about 0), bytes for apps with
    it, hot-path cost (allocations, work per read and update), and complexity
    in big-O terms.
-5. **The decision.** Recorded as a Lab study (`docs/lab/`): the options,
-   their numbers, the one chosen and why. Once built, the study leaves the
-   Lab (git keeps it); what it decided lives here and in the code.
+5. **The decision.** Recorded in its issue: the options, their numbers, the
+   one chosen and why. Once built, what it decided lives here and in the
+   code.
 6. **Done means:** tests in both compiler modes, the docs, the CHANGELOG,
    and the benchmark updated.
 

@@ -141,7 +141,6 @@ const SearchButton = () => {
 export default (p: { children?: any }) => {
   // the sections: active on every page under them (a single page gets aria-current from the router)
   const docs = match("/docs", false);
-  const lab = match("/lab", false);
   return (
     <div class="site">
       <html lang="en" />
@@ -163,8 +162,6 @@ export default (p: { children?: any }) => {
           <a href="/docs/introduction" class={{ active: docs.value }}>Docs</a>
           <a href="/components">Components</a>
           <a href="/benchmarks">Benchmarks</a>
-          {/* (the Lab in fk dev only: a build has none) */}
-          {process.env.NODE_ENV !== "production" && <a href="/lab" class={{ active: lab.value }}>Lab</a>}
         </nav>
         <div class="end">
           <SearchButton />

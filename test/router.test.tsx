@@ -1461,7 +1461,7 @@ describe("view transitions", () => {
     viewTransitions(true, layoutTypes);
     const Docs = (p: { children?: any }) => <section>{p.children}</section>;
     const Guide = () => <p>guide</p>;
-    const Lab = () => <p>lab</p>;
+    const Blog = () => <p>blog</p>;
     const root = mount(
       <Router>
         <Route path="/" component={Home} />
@@ -1469,8 +1469,8 @@ describe("view transitions", () => {
           <Route path="/" component={Guide} />
           <Route path="[slug]" component={Guide} />
         </Route>
-        <Route path="/lab">
-          <Route path="/" component={Lab} />
+        <Route path="/blog">
+          <Route path="/" component={Blog} />
         </Route>
       </Router>,
     );
@@ -1484,7 +1484,7 @@ describe("view transitions", () => {
     expect(html(root)).toBe("<section><p>guide</p></section>");
     expect(await go("/docs")).toEqual([]);
     expect(await go("/")).toEqual(["layout"]);
-    expect(await go("/lab")).toEqual([]);
+    expect(await go("/blog")).toEqual([]);
   });
 
   test("without layoutTypes, no transition has a type", async () => {
