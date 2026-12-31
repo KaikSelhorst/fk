@@ -344,16 +344,18 @@ function disabledEl(el: MElement): boolean {
     if (p.localName === "fieldset" && p.hasAttribute("disabled")) return !(c instanceof MElement && c.localName === "legend" && p.children.find((x) => x.localName === "legend") === c);
   return false;
 }
-/** shown: no hidden ancestor, no closed popover, dialog or details around it, no display: none */
+/** shown: no hidden ancestor, no closed popover (without a `display` of its own), dialog or details around it, no display: none, no visibility: hidden (the nearest one written) */
 function rendered(el: MElement): boolean {
+  let v: string | undefined;
   for (let c: any = el, p: any = el.parentNode; c; c = p, p = p?.parentNode ?? p?.host) {
     if (!(c instanceof MElement)) continue;
     if (c.hasAttribute("hidden") || c.style.display === "none") return false;
-    if (c.hasAttribute("popover") && !c.popoverShowing) return false;
+    if (c.hasAttribute("popover") && !c.popoverShowing && !c.style.display) return false;
+    v ||= c.style.visibility;
     if (c.localName === "dialog" && !c.hasAttribute("open")) return false;
     if (p instanceof MElement && p.localName === "details" && !p.hasAttribute("open") && p.children.find((x) => x.localName === "summary") !== c) return false;
   }
-  return true;
+  return v !== "hidden";
 }
 /** out of reach: under an inert ancestor, or behind a modal dialog (not in it, nor in what is shown above it) */
 function inert(el: MElement): boolean {

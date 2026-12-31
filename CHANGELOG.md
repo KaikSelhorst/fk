@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `modal`: a dialog written in a menu or a popover that has closed by the time it opens (its item
+  loads something first) is seen; it was open and unseen, and the page did not answer. (#723)
+- `modal`: a dialog written in another opens over it, both open as the page is made (`?edit&confirm`)
+  or the inner one's signal on first: it was under it. While the other is closed it waits;
+  it was open and unseen, and the page did not answer. (#770)
+- `modal`: a dialog opened again right after it closed (two questions in a row from one function, with
+  an `await` between them) stays open. The second one closed as it opened, and its answer never came. (#774)
+
 ## [0.58.0] - 2026-12-31
 
 186 issues (#400–#803), most of them in three places. What is for the server stays
