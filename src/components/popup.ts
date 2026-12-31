@@ -103,10 +103,12 @@ let placing = false;
 /**
  * `el` opens: the focus goes back, once it closes, to the button clicked to open it (of several, that one:
  * #605), else to what has the focus now (a context menu's area, a field a shortcut was pressed in), else
- * to a popover's button.
+ * to a popover's button. With the focus in one on its way out of the page: to what that one gives it back to.
  */
 function opened(el: Moving, t: Slot) {
-  const a = document.activeElement as HTMLElement | null;
+  let a = document.activeElement as HTMLElement | null;
+  const out = a?.closest<Moving>("[data-closing][data-leaving]");
+  if (out) a = backOf(out) ?? null;
   if (!el.contains(a)) el.$r = t.from ?? (a !== null && a !== document.body ? a : placing || el.localName === "dialog" ? undefined : el.$b);
   t.from = undefined;
 }
@@ -131,9 +133,9 @@ const undo = (r: unknown) => {
 /**
  * `el` closed once its exit ends: `data-closing` set, its `leave` played (any library's call, `el.animate()`),
  * and what it returns waited for (a promise, an Animation, a tween), with the animations that start with it
- * (`shown`: those that only start again as it is shown again for its exit).
+ * (`shown`: those that only start again as it is shown again for its exit). `kept`: its signal is on again.
  */
-function shut(el: Moving, s: State, value: unknown, done: () => void, shown: Animation[] = []) {
+function shut(el: Moving, kept: () => boolean, done: () => void, shown: Animation[] = []) {
   // closing already (its signal went on to another value): that exit closes it
   if (el.hasAttribute("data-closing")) return;
   const all = () => el.getAnimations({ subtree: true });
@@ -155,10 +157,31 @@ function shut(el: Moving, s: State, value: unknown, done: () => void, shown: Ani
     // opened again while it closed: it stays
     if (el.$x !== back) return;
     el.removeAttribute("data-closing");
-    if (!on(s, value, false)) done();
+    if (!kept()) done();
     back();
   };
   Promise.all([(r as Animation | null)?.finished ?? r, ...plays.filter((a) => $exits(a) && !shown.includes(a)).map((a) => a.finished)]).then(end, end);
+}
+
+/**
+ * `el`, open, goes from the page (`{open.value && <dialog modal={open} leave={fade}>}`): what removes an element plays its
+ * `leave` and waits for it (see $leave), so its exit is played there, `el` still open, as with no condition around it; or
+ * `later`, which keeps what lets it go. With no `leave`, or gone with what is around it, it is closed at once (`now`).
+ */
+function goes(el: Moving & { $w?: unknown[] }, now: () => void, later?: (end: () => void) => unknown) {
+  const l = el.$l;
+  if (!l || el.hasAttribute("data-closing")) return now();
+  // (a list's row, out of its place before this: its `leave` plays by now)
+  if (el.$w) return queueMicrotask(() => Promise.all(el.$w!).then(now, now));
+  let asked = false;
+  el.$l = () =>
+    new Promise<void>((end) => {
+      asked = true;
+      el.$l = l;
+      el.setAttribute("data-leaving", "");
+      later?.(end) || shut(el, () => false, () => (now(), end()));
+    });
+  queueMicrotask(() => asked || now());
 }
 
 /**
@@ -217,13 +240,15 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
     if (on(s, value)) return show();
     if (!d.open) return;
     inside(d);
-    shut(d, s, value, () => d.close());
+    shut(d, () => on(s, value, false), () => d.close());
   });
-  onCleanup(() => d.open && d.close());
+  onCleanup(() => {
+    if (d.open) goes(d, () => d.close());
+  });
 }
 
 /** `popover={signal}` (compiled): a popover while the signal holds its `value`; a click outside and Esc turn it off. Any other value: the attribute. */
-export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
+export function $popover(el: Moving, s: unknown, value?: unknown) {
   if (typeof s !== "object" || s === null) {
     if (s != null && s !== false) el.setAttribute("popover", s === true ? "" : String(s));
     return;
@@ -238,8 +263,10 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   // follows at once, in the order the platform goes (toggle comes later, after the next one opened),
   // and the effect leaves it to the platform
   let platform = false;
-  // taken out of the page while open: hidden with no exit
+  // its cleanup run while open; hidden by the platform, its exit to come (`exit`), and what lets it go from the page then
   let gone = false;
+  let hid = false;
+  let left: (() => void) | undefined;
   // what it was shown from, its anchor (a browser without ToggleEvent's source: its button), for its exit
   let from: HTMLElement | undefined;
   (el as Moving).$p = () => put(st, value);
@@ -256,6 +283,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
     if ((e as ToggleEvent).newState === "open")
       (from = "source" in e ? ((e.source as HTMLElement) ?? undefined) : (t.from ?? (el as Moving).$b)), opened(el, t), on(st, value, false) || put(st, value), queueMicrotask(() => enter(el));
     else if (on(st, value, false)) {
+      hid = true;
       off(st, value);
       inside(el);
       // hidden by the platform (Esc, a click outside, hidePopover()): shown again before the page is drawn
@@ -263,12 +291,16 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
       // Once it is hidden: in a user's event the browser runs the microtasks after this listener, before
       // it hides it; then in the frame's callbacks, still before the page is drawn
       const exit = () => {
-        if (on(st, value, false) || !el.isConnected) return;
-        if (el.matches(":popover-open")) return void requestAnimationFrame(exit);
-        for (const p of document.querySelectorAll<HTMLElement>(":popover-open")) if (p.popover === "auto" && !p.contains(el)) return;
+        const end = left;
+        const kept = () => !end && on(st, value, false);
+        if (!kept() && el.isConnected && el.matches(":popover-open")) return void requestAnimationFrame(exit);
+        hid = false;
+        if (kept() || !el.isConnected) return;
+        for (const p of document.querySelectorAll<HTMLElement>(":popover-open")) if (p.popover === "auto" && !p.contains(el)) return end?.();
         // data-closing first: shown again for its exit, not opened; where it was (its anchor), the
         // focus left where it went (not taken by an autofocus in it)
         el.setAttribute("data-closing", "");
+        el.removeAttribute("data-leaving");
         const a = document.activeElement as HTMLElement | null;
         el.showPopover({ source: from });
         if (document.activeElement !== a) (document.activeElement as HTMLElement).blur(), a?.focus();
@@ -277,7 +309,8 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
         el.removeAttribute("data-closing");
         const shown = el.getAnimations({ subtree: true });
         for (const t of shown) (t as CSSTransition).transitionProperty && t.finish();
-        shut(el, st, value, hide, shown);
+        if (end) el.setAttribute("data-leaving", "");
+        shut(el, kept, () => (hide(), end?.()), shown);
       };
       queueMicrotask(exit);
     }
@@ -294,12 +327,16 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   };
   effect(() => {
     if (on(st, value)) platform || show();
-    else if (!platform && el.matches(":popover-open")) inside(el), shut(el, st, value, hide);
+    else if (!platform && el.matches(":popover-open")) inside(el), shut(el, () => on(st, value, false), hide);
   });
   onCleanup(() => {
-    if (!el.matches(":popover-open")) return;
+    // (a list takes its row from the page first: the browser hid it by then, with no event, #737)
+    if (!el.matches(":popover-open") && !hid && (el.isConnected || !on(st, value, false))) return;
     gone = true;
-    el.hidePopover();
+    // (it stays for its exit: no button's any more, or a click there would show it and not the one made in its place)
+    for (const [b] of t.buttons) if (b.popoverTargetElement === el) b.popoverTargetElement = null;
+    // (hidden by the platform: its exit played once it is shown again, by `exit`)
+    goes(el, hide, (end) => hid && (left = end));
     // the signal off, unless another popover of it was made in its place by this change (#353)
     queueMicrotask(() => t.el === el && on(st, value, false) && off(st, value));
   });

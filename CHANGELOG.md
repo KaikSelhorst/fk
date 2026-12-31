@@ -431,6 +431,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   update as those changed; and `[...process.env.SECRET]` in the page's code was no build error. (#720)
 - And of one with another name: `const config = { side, api }`, `const config = env`, `const { side } = config`,
   `const side = config.side`, in a function too. What is done by one name counts for all. (#687)
+- `modal`, `popover`, `menu`: one behind a condition on its own signal
+  (`{open.value && <dialog modal={open} leave={fade}>}`) plays its `leave` as it closes, in
+  JavaScript or in the CSS. It was gone at once, and Esc or a click outside threw. (#735)
+- `popover`, `menu`: one open in a list's row that goes turns its signal off. It opened by
+  itself once the row was back, and a menu took the focus. (#737)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 

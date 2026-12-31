@@ -1,7 +1,7 @@
 // The components' attributes (src/components/, GUIDELINES.md "Components"): compiled only (an app is
 // compiled; FK_COMPILE=0 leaves them as attributes). Gone through as a user does (taps, keys, the
 // focus, popovers, dialogs): components-page.test.tsx.
-import { document, fire } from "./dom-shim";
+import { document, fire, key } from "./dom-shim";
 import { describe, expect, spyOn, test } from "bun:test";
 import { For, hydrate, signal } from "fk";
 import * as ssrPage from "./ssr/components";
@@ -340,6 +340,105 @@ describe.skipIf(!compiled)("components", () => {
       expect([d.open, d.hasAttribute("data-closing"), calls]).toEqual([true, false, ["enter", "leave", "enter", "leave", "enter"]]);
     } finally {
       document.body.removeChild(root as any);
+    }
+  });
+
+  test("a dialog, a popover, a menu behind a condition on its signal: its exit plays with it still open, then it goes (#735)", async () => {
+    const { render } = await import("fk");
+    for (const kind of ["modal", "popover", "menu"] as const)
+      for (const way of kind === "modal" ? ["signal", "Escape"] : ["signal", "Escape", "hidePopover()"]) {
+        const open = signal(false);
+        const ends: (() => void)[] = [];
+        const leave = () => new Promise<void>((r) => ends.push(r));
+        const root = document.body.appendChild(document.createElement("div") as any) as unknown as Element;
+        const dispose = render(
+          () => (
+            <main>
+              <button id="b" opens={open}>Edit</button>
+              {open.value &&
+                (kind === "modal" ? (
+                  <dialog id="d" modal={open} leave={leave}><button>x</button></dialog>
+                ) : kind === "popover" ? (
+                  <div id="d" popover={open} leave={leave}><button>x</button></div>
+                ) : (
+                  <div id="d" menu={open} leave={leave}><button>x</button></div>
+                ))}
+            </main>
+          ),
+          root,
+        );
+        const shown = (e: any) => e.matches(kind === "modal" ? "[open]" : ":popover-open");
+        const close = (d: any) => (way === "signal" ? (open.value = false) : way === "Escape" ? key("Escape") : d.hidePopover());
+        const at = [kind, way];
+        byId(root, "b").focus();
+        byId(root, "b").click();
+        await tick();
+        const d = byId(root, "d");
+        expect([at, shown(d)]).toEqual([at, true]);
+        await close(d);
+        await tick();
+        await tick();
+        // still open, once, its signal off
+        expect([at, d.isConnected, shown(d), d.hasAttribute("data-closing"), d.hasAttribute("data-leaving"), ends.length, open.value]).toEqual([at, true, true, true, true, 1, false]);
+        // its button clicked meanwhile: another one, which that one's end leaves open
+        byId(root, "b").click();
+        await tick();
+        const two = root.querySelectorAll("#d")[1] as any;
+        expect([at, shown(two), open.value]).toEqual([at, true, true]);
+        ends[0]!();
+        await tick();
+        await tick();
+        expect([at, d.isConnected, shown(d), shown(two), open.value]).toEqual([at, false, false, true, true]);
+        // and that one, the same: the focus back on the button
+        await close(two);
+        await tick();
+        await tick();
+        ends[1]!();
+        await tick();
+        await tick();
+        expect([at, root.querySelectorAll("#d").length, open.value, ends.length]).toEqual([at, 0, false, 2]);
+        expect([at, document.activeElement === byId(root, "b")]).toEqual([at, true]);
+        dispose();
+        root.remove();
+      }
+  });
+
+  test("a popover, a menu open in a row that goes from the list: its signal off, not open as the row is back (#737)", async () => {
+    const { render } = await import("fk");
+    for (const kind of ["popover", "menu", "modal"] as const) {
+      const open = signal<number | null>(null);
+      const ids = signal([1, 2, 3]);
+      const root = document.body.appendChild(document.createElement("div") as any) as unknown as Element;
+      const dispose = render(
+        () => (
+          <ul>
+            <For each={ids}>
+              {(id) => (
+                <li>
+                  <button id={`b${id}`} opens={open} value={id}>⋯</button>
+                  {kind === "popover" ? <div id={`d${id}`} popover={open} value={id}>x</div> : kind === "menu" ? <div id={`d${id}`} menu={open} value={id}><button>x</button></div> : <dialog id={`d${id}`} modal={open} value={id}>x</dialog>}
+                </li>
+              )}
+            </For>
+          </ul>
+        ),
+        root,
+      );
+      byId(root, "b2").click();
+      await tick();
+      expect([kind, open.value]).toEqual([kind, 2]);
+      // another row gone: it stays open
+      ids.value = [1, 2];
+      await tick();
+      expect([kind, open.value]).toEqual([kind, 2]);
+      ids.value = [1];
+      await tick();
+      expect([kind, open.value]).toEqual([kind, null]);
+      ids.value = [1, 2];
+      await tick();
+      expect([kind, open.value, byId(root, "d2").matches(kind === "modal" ? "[open]" : ":popover-open")]).toEqual([kind, null, false]);
+      dispose();
+      root.remove();
     }
   });
 

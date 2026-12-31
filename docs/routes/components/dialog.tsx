@@ -329,6 +329,14 @@ export default () => {
         A library with no <code>revert()</code> (Motion) leaves its last values: write both ends in its <code>enter</code>,{" "}
         <code>{"{ opacity: [0, 1] }"}</code>.
       </p>
+      <p>
+        One made only while it is open, for a form that starts empty each time, closes the same way. With its exit in the CSS, write{" "}
+        <code>leave</code> alone: the condition keeps it in the page until that ends.
+      </p>
+      <Code>{`
+        {open.value && <dialog class="dialog" modal={open} leave={drop}>…</dialog>}
+        {open.value && <dialog class="dialog" modal={open} leave>…</dialog>}   // .dialog[data-closing] in the CSS
+      `}</Code>
 
       <h3>Closed by your app</h3>
       <p>
