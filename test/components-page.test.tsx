@@ -897,6 +897,9 @@ describe.skipIf(!compiled)("components in the page", () => {
     let at: string | undefined;
     const seen = () => (shown("tip") ? at : "none");
     const open = async () => {
+      // (one page at a time)
+      stop?.();
+      host?.remove();
       tip.value = false;
       at = undefined;
       await page(() => (
@@ -987,6 +990,77 @@ describe.skipIf(!compiled)("components in the page", () => {
         await wait(120);
         expect([seen(), tip.value]).toEqual(["none", false]);
       }
+    });
+
+    test("its row goes from under the pointer, a list in another order, and it closes: the browser sends no pointerleave, only a pointerover to what is there now (#732)", async () => {
+      const over2 = (n: any) => fire(n, "pointerover", { composed: true, pointerType: "mouse" });
+      // (the pointer on the button; and on the tip, which it went to)
+      for (const on of ["a", "tip"]) {
+        await open();
+        over("a");
+        await wait(5);
+        if (on === "tip") out("a"), over("tip");
+        // still there
+        over2($(on));
+        await wait(120);
+        expect([on, seen()]).toEqual([on, "a"]);
+        over2($("after"));
+        await wait(120);
+        expect([on, seen(), tip.value]).toEqual([on, "none", false]);
+      }
+      // not shown yet: it does not come later
+      await open();
+      $("tip").setAttribute("data-delay", "60");
+      over("a");
+      await wait(5);
+      over2($("after"));
+      await wait(120);
+      expect(seen()).toBe("none");
+      // the focus on another: back to that one, as with a pointerleave
+      await open();
+      $("before").focus();
+      await key("Tab");
+      over("b");
+      await wait(5);
+      expect(seen()).toBe("b");
+      over2($("after"));
+      await wait(120);
+      expect([active(), seen()]).toEqual(["a", "a"]);
+      // once closed, what the pointer does elsewhere closes no other: one that the app opens
+      await key("Escape");
+      over("a");
+      await wait(5);
+      out("a");
+      await wait(120);
+      tip.value = true;
+      over2($("before"));
+      await wait(120);
+      expect(tip.value).toBe(true);
+    });
+
+    test("in a closed shadow root, the pointer from one thing in its button to another leaves it shown (#732)", async () => {
+      const { render } = await import("fk");
+      const host = document.body.appendChild(document.createElement("div") as any) as any;
+      const root = host.attachShadow({ mode: "closed" });
+      const stop = render(
+        () => (
+          <main>
+            <button id="a" shows={tip}><i id="i">+</i><b id="n">Add</b></button>
+            <span id="t" tooltip={tip} data-delay="0">Adds one</span>
+          </main>
+        ),
+        root,
+      );
+      const $$ = (id: string) => root.querySelector(`#${id}`);
+      fire($$("a"), "pointerenter", { bubbles: false, pointerType: "mouse" });
+      await wait(5);
+      expect($$("t").matches(":popover-open")).toBe(true);
+      fire($$("n"), "pointerover", { composed: true, pointerType: "mouse" });
+      await wait(120);
+      expect($$("t").matches(":popover-open")).toBe(true);
+      stop();
+      host.remove();
+      tip.value = false;
     });
 
     test("one that no button shows, which the app opens, is seen at the button last hovered, focused or pressed, by a tap too (#693)", async () => {
