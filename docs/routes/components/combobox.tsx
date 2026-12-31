@@ -240,7 +240,7 @@ export default () => {
         rows={[
           [<code>combobox</code>, <code>{"<input>"}</code>, "a signal", "its ↑ ↓ move the signal through the options, Enter clicks the active one"],
           [<code>option</code>, "any element", "a signal", "an option, active while the signal holds its value"],
-          [<code>value</code>, "an option", "any value, read once", "what it stands for: the item, its id"],
+          [<code>value</code>, "an option", "any value, read once", "what it stands for, compared with ===: its id, or the item itself while it is the same object (a load makes new ones)"],
         ]}
       />
       <Cost bytes="1,082" />
@@ -249,7 +249,8 @@ export default () => {
       <ul class="points">
         <li>
           <b>A list that opens and closes</b> (<code>aria-expanded</code>): the list is shown as your app writes it. Put it in a{" "}
-          <a href="/components/popover">popover</a>, or behind a condition.
+          <a href="/components/popover">popover</a>, or behind a condition. In a popover that is closed, <kbd>↓</kbd> and <kbd>↑</kbd>{" "}
+          open it, and <kbd>Enter</kbd> is the form's.
         </li>
         <li>
           <b>A select of your own</b> (a list with its button, no input): a <a href="/components/listbox">listbox</a>. And{" "}

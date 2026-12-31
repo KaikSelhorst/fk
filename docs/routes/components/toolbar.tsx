@@ -95,7 +95,7 @@ export default () => {
       <h2>Anatomy</h2>
       <Code>{`
         <div role="toolbar" aria-label="…">     // the toolbar: one Tab stop
-          <button>…</button>                    // its controls: buttons, links, fields
+          <button>…</button>                    // its controls: buttons, links, checkboxes
           <hr />                                // a separator, skipped
         </div>
       `}</Code>
@@ -108,9 +108,13 @@ export default () => {
           last one focused, the first at first), the others <code>-1</code>.
         </li>
         <li>
-          <b>Its controls</b>: buttons, links, fields, anything with <code>tabindex</code>; not those disabled, nor those of a popover, a
-          menu or a list inside it (their keys are theirs). Controls added later join it; the one in the Tab order, once disabled (an Undo
+          <b>Its controls</b>: buttons, links, checkboxes, anything with <code>tabindex</code>; not those disabled, nor those of a dialog, a
+          popover, a menu or a list inside it (their keys are theirs). Controls added later join it; the one in the Tab order, once disabled (an Undo
           used), gives its stop to the next.
+        </li>
+        <li>
+          <b>A text field or a select</b> in it is a stop of its own in the Tab order: it needs the arrow keys (the caret, its options), so{" "}
+          <kbd>Tab</kbd> goes to it and out of it, and the arrow keys go between the other controls.
         </li>
         <li>
           <b>Vertical</b>: <code>aria-orientation="vertical"</code>, and <kbd>↑</kbd> <kbd>↓</kbd> move instead of <kbd>←</kbd>{" "}
@@ -121,12 +125,12 @@ export default () => {
       <h2>Keyboard</h2>
       <Keys
         rows={[
-          [["Tab"], "into the toolbar (the control focused last), and out of it"],
+          [["Tab"], "into the toolbar (the control focused last), and out of it; to a text field or a select in it, and on"],
           [["→", "←"], "the next or the previous control, from the last to the first and back (↓ ↑ when vertical)"],
           [["Home", "End"], "the first or the last control"],
         ]}
       />
-      <p>In a text field, the arrow keys move the caret: they stay the field's.</p>
+      <p>In a text field, the arrow keys move the caret, and in a select they choose: they stay the field's.</p>
 
       <h2>Accessibility</h2>
       <p>The demo at the top, as the page has it now:</p>
