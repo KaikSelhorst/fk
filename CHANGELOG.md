@@ -501,6 +501,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the focus, or with a dialog open in it, keeps its item in a list fetched again too. (#759)
 - Router: a link to a `#section` of another page goes to that page's, when the page it leaves has an
   element of the same `id` too and the next one loads something first. It stopped at the old one's place. (#766)
+- Router: a link to a `#section` of another page clicked twice, as in a double click, goes to it as with
+  one click. While that page was loading, the second click left it at its top. (#773)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 
