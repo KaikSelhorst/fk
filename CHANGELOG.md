@@ -40,6 +40,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `store()`: a setter runs on every write, as on a plain object; it did not when
   its getter already gave the value written. Such a write to a property with only
   a getter is now a TypeError, as any other. (#418)
+- `popover`, `listbox`: one inside another (a select in a panel of filters), or one with
+  `data-popover="manual"`, gives the focus back to its button as it closes; it was left on
+  `<body>`. (#683)
+- `menu`: Esc with a submenu that the pointer opened, or a tip on an item, closes that and
+  leaves the focus in the menu; it went to the menu's button, and ↓ and ↑ did nothing. (#666)
 - Components: in a right-to-left page ← and → follow the screen in a horizontal
   listbox too. (#419)
 - `menu`: of several buttons for one menu, the focus goes back to the one that opened it,

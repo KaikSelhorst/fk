@@ -73,10 +73,6 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     if (k === "Tab") return on(s, value, false) && off(s, value);
     // a submenu's keys are its own
     if ((e.target as Element).closest("[role=menu]") !== el) return;
-    // Esc: the platform hides it (a submenu alone), the focus back on its button first (a submenu's,
-    // nested in an open menu, the platform gives none back: it would be lost, #124)
-    // (one of data-popover="manual" stays open: the focus too)
-    if (k === "Escape") return el.popover === "auto" && backOf(el)?.focus();
     const all = items();
     const n = all.length;
     const a = document.activeElement as HTMLElement;
