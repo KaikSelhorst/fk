@@ -12,7 +12,8 @@
 // - The row with the focus, or with something open in it (a dialog, a popover),
 //   keeps its item, out of the window too, one more row made meanwhile: a key
 //   pressed after a scroll (#639), or after an item came in above (#733), acts on
-//   what the reader focused, not on the item that took its place.
+//   what the reader focused, not on the item that took its place. The item is
+//   found by its identity, or by its key with `by`: in a list fetched again (#759).
 // - Rows have one height, `rowHeight` (px). `height` sets the viewport's
 //   height; without it the element's own (from CSS) is measured.
 // - `item` and `index` are signals: a row of the pool shows another item as
@@ -35,6 +36,8 @@ export interface VirtualListProps<T> {
   rowHeight: number;
   /** the viewport's height, in px; left out: the element's own, measured */
   height?: number;
+  /** the key of an item, as `<For by>`'s: by it the row with the focus, or a dialog open, finds its item in a list fetched again; left out, by the item itself (read once) */
+  by?: (item: T) => unknown;
   /** rows rendered past each edge of the viewport (3) */
   overscan?: number;
   class?: string;
@@ -46,25 +49,28 @@ export interface VirtualListProps<T> {
   [key: string]: any;
 }
 
-const OWN = new Set(["each", "rowHeight", "height", "overscan", "class", "style", "children"]);
+const OWN = new Set(["each", "rowHeight", "height", "by", "overscan", "class", "style", "children"]);
 /** The tallest the scroller's content is made, in px: under every engine's limit (see above). */
 const MAX = 15_000_000;
 
-/** A row of the pool: its element, once made, and the item it shows. */
-type Row = { el?: Element; item?: unknown };
+/** A row of the pool: its element, once made, and the key of the item it shows. */
+type Row = { el?: Element; key?: unknown };
 /** What is open in a row (in `:is()`, a browser that does not know one leaves it out). */
 const OPEN = ":is(:popover-open,dialog[open])";
 
-/** Where `item`, which was at `i`, is now: the nearest one (as near, the one below: more came in above), or -1. */
-function whereIs(list: readonly unknown[], item: unknown, i: number) {
-  const before = list.lastIndexOf(item, i);
-  const after = list.indexOf(item, i);
-  return after < 0 || (before >= 0 && i - before < after - i) ? before : after;
+/** Where the item of `key`, which was at `i`, is now: the nearest one (as near, the one below: more came in above), or -1. */
+function whereIs<T>(list: readonly T[], by: (item: T) => unknown, key: unknown, i: number) {
+  for (let d = 0; d <= i || i + d < list.length; d++) {
+    if (i + d < list.length && by(list[i + d]!) === key) return i + d;
+    if (d <= i && i - d < list.length && by(list[i - d]!) === key) return i - d;
+  }
+  return -1;
 }
 
 /** A scrolling list that renders only the rows in view (and `overscan` around them), from a pool of rows. */
 export function VirtualList<T>(props: VirtualListProps<T>): Element {
   const h = untrack(() => props.rowHeight);
+  const by = untrack(() => props.by) ?? ((item: T): unknown => item);
   const top = signal(0);
   const measured = signal(0);
   const viewport = memo(() => props.height ?? measured.value);
@@ -104,7 +110,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
     if (busy.length > 0) {
       for (const [r, i] of rows)
         if (busy.some((e) => r.el?.contains(e))) {
-          const to = whereIs(l, r.item, i);
+          const to = untrack(() => whereIs(l, by, r.key, i));
           to < 0 || held.has(to) ? gone.set(r, i) : held.set(to, r);
           rows.delete(r);
         }
@@ -117,7 +123,8 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
       if (i >= s && i < s + n && !(held.size > 0 && held.has(i))) kept[i - s] = r;
       else free.push(r);
     const next = new Map<Row, number>();
-    const put = (r: Row, i: number) => ((r.item = l[i]), next.set(r, i));
+    // (its key read here, tracked: a store's item that is given another's values is another item)
+    const put = (r: Row, i: number) => ((r.key = by(l[i]!)), next.set(r, i));
     const out = held.size > 0 ? [...held].filter(([i]) => i < s || i >= s + n).sort((a, b) => a[0] - b[0]) : [];
     for (const [i, r] of out) i < s && put(r, i);
     for (let i = s, f = 0; i < s + n; i++) put(kept[i - s] ?? held.get(i) ?? free[f++] ?? {}, i);
