@@ -1557,6 +1557,14 @@ function parseSelector(sel: string): Test {
 
 export const container = () => document.createElement("div") as unknown as HTMLElement;
 
+/** A `contextmenu` made by code, with its place (Bun has no such class). */
+(globalThis as any).MouseEvent ??= class extends Event {
+  constructor(type: string, init: Record<string, any> = {}) {
+    super(type, init);
+    for (const k of ["clientX", "clientY", "button"]) (this as any)[k] = init[k] ?? 0;
+  }
+};
+
 /** A <details>'s or a popover's `toggle`, made by code (Bun has no such class). */
 (globalThis as any).ToggleEvent ??= class extends Event {
   oldState: string;
