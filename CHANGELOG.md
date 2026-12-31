@@ -494,6 +494,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   itself once the row was back, and a menu took the focus. (#737)
 - `VirtualList` takes `by`, the key of an item, as `<For>` does (`by={(user) => user.id}`): the row with
   the focus, or with a dialog open in it, keeps its item in a list fetched again too. (#759)
+- Router: a link to a `#section` of another page goes to that page's, when the page it leaves has an
+  element of the same `id` too and the next one loads something first. It stopped at the old one's place. (#766)
 - Components: `tab`, `toggle`, `opens` and the others in an object spread on an element
   (`<button {...tabOf("log")}>`) do nothing in the browser, and `fk dev` says so. (#701)
 

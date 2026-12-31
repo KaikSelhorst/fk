@@ -401,7 +401,8 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
     // at once, as a page load scrolls: an app's `scroll-behavior: smooth` (for its anchors) would
     // otherwise slide the new page up from where the old one was, during its transition
     const scroll = () => {
-      const target = url.hash !== "" ? document.getElementById(decodedHash(url.hash)) : null;
+      // (its page not drawn yet: an element of that id is the one's it leaves)
+      const target = url.hash !== "" && s.want?.peek() === s.match?.peek() ? document.getElementById(decodedHash(url.hash)) : null;
       if (target !== null) target.scrollIntoView({ behavior: "instant" });
       else {
         window.scrollTo({ top: 0, left: 0, behavior: "instant" });
