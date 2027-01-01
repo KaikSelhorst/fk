@@ -12,7 +12,9 @@ const description =
 
 const CSS = `
   .menu {
-    position-area: bottom span-right;
+    /* under its button, on another side where there is no room; its text's direction, as the arrow keys */
+    position-area: self-block-end span-self-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     inset: auto;
     min-width: 12rem;
     margin: 6px 0 0;
@@ -45,6 +47,14 @@ const CSS = `
     background: var(--muted-bg);
     outline: none;
   }
+  /* the reader's own colors (a contrast theme) have no backgrounds of the page's */
+  @media (forced-colors: active) {
+    .menu [role^="menuitem"]:focus-visible {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
   .menu [role^="menuitem"]:disabled {
     opacity: 0.4;
   }
@@ -59,8 +69,10 @@ const CSS = `
   }
   /* a submenu: beside its item */
   .menu .menu {
-    position-area: right span-bottom;
-    margin: 0 0 0 4px;
+    position-area: self-inline-end span-self-block-end;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+    margin: 0;
+    margin-inline-start: 4px;
   }
   .menubar {
     display: flex;
@@ -240,7 +252,8 @@ export default () => {
       <p>
         A <code>menu</code> written in a menu, opened by one of its items (<code>opens</code>), is a submenu: <kbd>→</kbd> on its item
         opens it, <kbd>←</kbd> or <kbd>Esc</kbd> closes it, the pointer resting on its item opens it, and an item chosen in it closes every
-        menu it is in. Beside its item, with CSS: <code>position-area: right span-bottom</code>.
+        menu it is in. Beside its item, with CSS: <code>position-area: self-inline-end span-self-block-end</code>, at the left in a
+        right-to-left page, where <kbd>←</kbd> is the key that opens it.
       </p>
       <Demo state={`more.value = ${more.value} · share.value = ${share.value}${picked.value ? ` · last: ${picked.value}` : ""}`}>
         <div>
@@ -377,7 +390,9 @@ export default () => {
           [<code>[role="menu"]</code>, "the menu"],
           [<code>[role^="menuitem"]</code>, "every item, checkbox items too"],
           [<code>[aria-checked="true"]</code>, "a checkbox item checked"],
-          [<code>:focus-visible</code>, "the item the arrow keys are on"],
+          [<code>:focus-visible</code>, "the item the arrow keys are on: a background alone does not show in forced colors (a contrast theme)"],
+          [<code>position-area</code>, "where it goes around its button"],
+          [<code>position-try-fallbacks</code>, "where it goes when there is no room there: without it, the browser moves it over its button"],
           [<code>:popover-open</code>, <>while it is open (it is a popover: the same <code>@starting-style</code> and <code>[data-closing]</code>)</>],
         ]}
       />
@@ -405,8 +420,8 @@ export default () => {
       <h2>Not included</h2>
       <ul class="points">
         <li>
-          <b>A menu kept from going off the screen</b> beside its button or item: that is CSS's (<code>position-try</code>). Only a context
-          menu, placed by fk, is moved back onto it.
+          <b>A menu kept from going off the screen</b> beside its button or item: that is CSS's (<code>position-try-fallbacks</code>, as
+          here). Only a context menu, placed by fk, is moved back onto it.
         </li>
         <li>
           <b>Radio items</b> (<code>menuitemradio</code>): a <code>toggle</code> with a value is a checkbox item.

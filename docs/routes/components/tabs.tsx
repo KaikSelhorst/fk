@@ -66,6 +66,13 @@ const CSS = `
   .settings [aria-orientation="vertical"] [aria-selected="true"] {
     border-right-color: currentColor;
   }
+
+  /* the reader's own colors (a contrast theme) draw a transparent border as any other */
+  @media (forced-colors: active) {
+    .settings [role="tab"]:not([aria-selected="true"]) {
+      border-color: Canvas;
+    }
+  }
 `;
 
 export default () => {
@@ -335,7 +342,7 @@ export default () => {
         rows={[
           [<code>[role="tablist"]</code>, "the list"],
           [<code>[role="tab"]</code>, "each tab"],
-          [<code>[aria-selected="true"]</code>, "the tab selected"],
+          [<code>[aria-selected="true"]</code>, "the tab selected: a border transparent on the others shows on all in forced colors (a contrast theme)"],
           [<code>:disabled</code>, "a tab disabled"],
           [<code>[role="tabpanel"]</code>, "each panel; the others are hidden by HTML's hidden"],
           [<code>[aria-orientation="vertical"]</code>, "a list you made vertical"],

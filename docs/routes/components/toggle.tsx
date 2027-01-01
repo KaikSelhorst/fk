@@ -28,6 +28,17 @@ const CSS = `
     background: var(--accent-bg);
     color: var(--foreground);
   }
+  /* the reader's own colors (a contrast theme) have no backgrounds of the page's */
+  @media (forced-colors: active) {
+    .group [aria-pressed="true"] {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+    .group [aria-pressed="true"],
+    .group [aria-pressed="true"] * {
+      color: HighlightText;
+    }
+  }
 `;
 
 export default () => {
@@ -143,7 +154,7 @@ export default () => {
       <Ref
         head={["Selector", "Matches"]}
         rows={[
-          [<code>[aria-pressed="true"]</code>, "pressed"],
+          [<code>[aria-pressed="true"]</code>, "pressed: a background alone does not show in forced colors (a contrast theme)"],
           [<code>[aria-pressed="false"]</code>, "not pressed"],
           [<code>[aria-checked="true"]</code>, "checked, in a menu"],
         ]}

@@ -10,8 +10,9 @@ const description = "fk's popover: popover given a signal, open while it holds i
 
 const CSS = `
   .popover {
-    /* under its button, which is its anchor */
-    position-area: bottom span-right;
+    /* under its button, which is its anchor; on another side where there is no room */
+    position-area: self-block-end span-self-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     inset: auto;
     margin: 6px 0 0;
     max-width: 17rem;
@@ -155,6 +156,7 @@ export default () => {
           [<code>@starting-style</code>, "where it comes in from"],
           [<code>[data-closing]</code>, "while its exit plays: fk waits for the animations it starts, then hides it (pointer-events: none on it lets a click go through to the page)"],
           [<code>position-area</code>, "where it goes around its button (CSS anchor positioning)"],
+          [<code>position-try-fallbacks</code>, "where it goes when there is no room there: without it, the browser moves it over its button"],
         ]}
       />
       <p class="note">

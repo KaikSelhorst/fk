@@ -10,8 +10,9 @@ const description = "fk's tooltip: tooltip on the tip, shows on what it describe
 
 const CSS = `
   .tip {
-    /* above what it describes, its anchor */
+    /* above what it describes, its anchor; under it where there is no room */
     position-area: top;
+    position-try-fallbacks: flip-block;
     inset: auto;
     margin: 0 0 6px;
     padding: 0.3rem 0.55rem;
@@ -179,6 +180,7 @@ export default () => {
           [<code>:popover-open</code>, "while it is shown"],
           [<code>@starting-style</code>, "where it comes in from"],
           [<code>position-area</code>, "where it goes around what it describes (the anchor fk gives it as it shows)"],
+          [<code>position-try-fallbacks</code>, "where it goes when there is no room there: without it, the browser moves it over what it describes, and it takes the clicks"],
         ]}
       />
 

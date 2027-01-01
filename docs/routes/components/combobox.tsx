@@ -41,6 +41,14 @@ const CSS = `
   .picker [role="option"][aria-selected="true"] {
     background: var(--accent-bg);
   }
+  /* the reader's own colors (a contrast theme) have no backgrounds of the page's */
+  @media (forced-colors: active) {
+    .picker [role="option"][aria-selected="true"] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
   .picker [role="group"] b {
     display: block;
     padding: 0.4rem 0.55rem 0.2rem;
@@ -224,7 +232,7 @@ export default () => {
         rows={[
           [<code>[role="listbox"]</code>, "the list"],
           [<code>[role="option"]</code>, "each option"],
-          [<code>[aria-selected="true"]</code>, "the active option"],
+          [<code>[aria-selected="true"]</code>, "the active option: a background alone does not show in forced colors (a contrast theme)"],
         ]}
       />
 
