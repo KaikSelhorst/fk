@@ -139,6 +139,16 @@ export const seen = <T extends Element>(all: T[]): T[] => {
   return on.length > 0 ? on : all.filter((el) => css(el).display !== "none" && css(el).visibility === css(el.parentElement!).visibility);
 };
 
+/**
+ * What has the focus, none being <body>: asked where `el` is, its shadow root (the page says its host only, #704) and
+ * its document (a window or an iframe that a <Portal> goes to, #628).
+ */
+export const focused = (el: Element): HTMLElement | null => {
+  const doc = el.ownerDocument;
+  const a = ((el.getRootNode() as Partial<Document>).activeElement ?? doc.activeElement) as HTMLElement | null;
+  return a === doc.body ? null : a;
+};
+
 /** A button that submits no form, unless its type is written. */
 export const plain = (b: Element) => b.hasAttribute("type") || b.setAttribute("type", "button");
 

@@ -4,7 +4,7 @@
 // written in a menu, opened by one of its items, is a submenu: → opens it, ← and Esc close it, the
 // pointer resting on its item opens it, and an item chosen in it closes every menu it is in.
 import { $popover, backOf } from "./popup";
-import { across, click, later, off, on, reachable, tied, unsent, type State } from "./shared";
+import { across, click, focused, later, off, on, reachable, tied, unsent, type State } from "./shared";
 
 type Menu = HTMLElement & { $r?: HTMLElement; $i?: () => HTMLElement[]; $q?: boolean; $f?: () => void; $p?: () => void };
 
@@ -67,8 +67,8 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   };
   new MutationObserver(() => {
     prepare();
-    const a = document.activeElement;
-    if ((a !== el && a !== was && a !== document.body) || !el.matches(open)) return;
+    const a = focused(el);
+    if ((a && a !== el && a !== was) || !el.matches(open)) return;
     if (!own().includes(was!)) give();
     else if (a !== el && was!.matches(":disabled")) take();
   }).observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
@@ -81,7 +81,7 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     el.$q ? (el.$q = false) : give();
   };
   el.addEventListener("toggle", (e) => {
-    const a = document.activeElement;
+    const a = focused(el);
     // (shown again for its exit, #98: not opened, the focus left where it is)
     if ((e as ToggleEvent).newState === "open") el.hasAttribute("data-closing") || el.$f!();
     // (a submenu the pointer was about to open stays closed: an item chosen meanwhile)
@@ -98,7 +98,7 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     if ((e.target as Element).closest("[role=menu]") !== el) return;
     const all = items();
     const n = all.length;
-    const a = document.activeElement as HTMLElement;
+    const a = focused(el)!;
     const at = a === el && was ? was : a;
     let i = all.indexOf(at);
     // the focus on a disabled item (a tap's): the keys go on from where it is, among the others

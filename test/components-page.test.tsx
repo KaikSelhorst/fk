@@ -3286,6 +3286,86 @@ describe.skipIf(!compiled)("components in the page", () => {
     for (const mode of ["open", "closed"]) expect(await at(mode, $(mode).inner)).toEqual([mode, false, mode, "m-" + mode, true, 1]);
   });
 
+  test("in a shadow root, open or closed: a menu's keys, its submenu, the focus back as a menu and a dialog close, and an exit beside another popover (#628)", async () => {
+    const { render } = await import("fk");
+    for (const mode of ["open", "closed"] as const) {
+      const [file, share, edit, note] = [signal(false), signal(false), signal(false), signal(false)];
+      const ends: (() => void)[] = [];
+      const at = document.body.appendChild(document.createElement("div") as any) as any;
+      const root = at.attachShadow({ mode });
+      const end = render(
+        () => (
+          <div>
+            <button id="file" opens={file}>File</button>
+            <div id="m" menu={file}>
+              <button id="new">New</button>
+              <button id="open">Open</button>
+              <button id="share" opens={share}>Share</button>
+              <div id="sub" menu={share}><button id="mail">By mail</button></div>
+              <button id="edit" opens={edit}>Edit</button>
+            </div>
+            <dialog id="d" modal={edit}><button id="ok" closes={edit}>OK</button></dialog>
+            <button id="b" opens={note}>Note</button>
+            <div id="n" popover={note} leave={() => new Promise<void>((r) => ends.push(r))}>a note</div>
+          </div>
+        ),
+        root,
+      );
+      await tick();
+      const q = (id: string): any => root.querySelector(`#${id}`);
+      const has = () => root.activeElement?.id ?? (document.activeElement as any).localName;
+      const go = async (k: string) => (await key(k), await settle(), has());
+      await tap(q("file"));
+      await settle();
+      expect([mode, has()]).toEqual([mode, "new"]);
+      expect([await go("ArrowDown"), await go("ArrowDown"), await go("ArrowRight"), await go("ArrowLeft"), await go("ArrowUp")]).toEqual(["open", "share", "mail", "share", "open"]);
+      expect([await go("Enter"), file.value]).toEqual(["file", false]);
+      // a dialog opened by an item: the focus on the menu's button once it closes
+      await tap(q("file"));
+      await settle();
+      await go("End");
+      expect(await go("Enter")).toBe("ok");
+      expect([await go("Escape"), edit.value]).toEqual(["file", false]);
+      // hidden by another popover that opens: no exit, which would close that one
+      note.value = true;
+      await settle();
+      await tap(q("file"));
+      await settle();
+      expect([q("m").matches(":popover-open"), q("n").matches(":popover-open"), note.value]).toEqual([true, false, false]);
+      ends.splice(0).forEach((f) => f());
+      end();
+      at.remove();
+      await settle();
+    }
+  });
+
+  test("context menu: in another document (a window's, an iframe's), the release and the window's height are that one's (#704)", async () => {
+    const ctx = signal(false);
+    await page(() => <main><section id="area" contextmenu={ctx}>area</section><div id="cm" menu={ctx}><button id="rename">Rename</button></div></main>);
+    // it goes there once it is made: the DOM of these tests has one page, so its document only is said to be another
+    const heard: Record<string, () => void> = {};
+    const other = {
+      addEventListener: (type: string, f: () => void) => (heard[type] = f),
+      removeEventListener: (type: string) => delete heard[type],
+      defaultView: { innerHeight: 200, addEventListener() {} },
+      activeElement: null,
+    };
+    for (const id of ["area", "cm"]) Object.defineProperty($(id), "ownerDocument", { value: other });
+    Object.assign($("cm"), { offsetWidth: 100, offsetHeight: 300 });
+    for (let i = 0; i < 2; i++) {
+      fire($("area"), "pointerdown", { button: 2 });
+      fire($("area"), "contextmenu", { clientX: 40, clientY: 30, cancelable: true });
+      await settle();
+      expect([ctx.value, Object.keys(heard)]).toEqual([false, ["pointerup", "pointercancel"]]);
+      heard.pointerup!();
+      await Bun.sleep(1);
+      await settle();
+      expect([ctx.value, shown("cm"), $("cm").style.maxHeight, Object.keys(heard)]).toEqual([true, true, "100%", []]);
+      ctx.value = false;
+      await settle();
+    }
+  });
+
   test("context menu: taller than the window it scrolls; under a CSS zoom it is where the pointer is; opened by its button, nothing of it is left (#652)", async () => {
     const ctx = signal(false);
     await page(() => (
