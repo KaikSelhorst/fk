@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `toast`: one that changes while it is shown ("Uploading…", then "Uploaded") is read out again,
+  once its text stays, and a new `data-duration` starts its time. It stayed for good, and
+  who listens to the page heard the first text only. (#793)
+- `toast`: a title and the line under it are read as two ("Upload failed The file is over
+  10 MB", not "failedThe"), an image is its `alt`, and what is hidden (`aria-hidden="true"`,
+  `hidden`) is left out. Each toast is read alone, not with the one before. (#794)
+- `toast`: "Saved" said again while a first one is shown starts its time again: in a list of
+  strings, the second went with the first's time. The two go together, as they are one
+  value; `fk dev` says so, and to give each an object. (#792)
+
 ## [0.58.0] - 2026-12-31
 
 186 issues (#400–#803), most of them in three places. What is for the server stays

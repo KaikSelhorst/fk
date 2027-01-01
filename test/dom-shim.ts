@@ -270,8 +270,15 @@ class MComment extends MNode {
 }
 
 class MText extends MNode {
-  constructor(public data: string) {
+  constructor(private text: string) {
     super(3, "#text");
+  }
+  get data() {
+    return this.text;
+  }
+  set data(v: string) {
+    this.text = v;
+    if (watching) record(this, (o) => (o.characterData ? { type: "characterData", target: this, attributeName: null, oldValue: null, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null } : null));
   }
   splitText(offset: number) {
     const rest = new MText(this.data.slice(offset));
@@ -500,6 +507,13 @@ class MElement extends MNode {
   }
   get hidden() {
     return this.hasAttribute("hidden");
+  }
+  /** an image's */
+  get alt() {
+    return this.localName === "img" ? (this.getAttribute("alt") ?? "") : undefined;
+  }
+  set alt(v: string | undefined) {
+    this.setAttribute("alt", v ?? "");
   }
   set hidden(v: boolean) {
     v ? this.setAttribute("hidden", "") : this.removeAttribute("hidden");
@@ -962,10 +976,10 @@ class MDocument extends MNode {
   }
 }
 
-/** Only the direction of the text (`dir`, the nearest one's): what fk's components read. */
+/** Only the direction of the text (`dir`, the nearest one's), the element's own display, and its visibility: what fk's components read. */
 (globalThis as any).getComputedStyle = (el: any) => ({
   direction: el.closest("[dir]")?.getAttribute("dir") === "rtl" ? "rtl" : "ltr",
-  display: el.style?.display || (el.hidden || (el.hasAttribute("popover") && !el.popoverShowing) ? "none" : "block"),
+  display: el.style?.display || (el.hidden || (el.hasAttribute("popover") && !el.popoverShowing) ? "none" : /^(?:a|b|br|button|code|em|i|img|input|label|small|span|strong)$/.test(el.localName) ? "inline" : "block"),
   get visibility() {
     for (let e = el; e instanceof MElement; e = (e as any).parentNode) if ((e as any).style?.visibility) return (e as any).style.visibility;
     return "visible";
