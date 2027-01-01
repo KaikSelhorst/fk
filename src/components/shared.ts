@@ -158,9 +158,10 @@ const due = new Set<object>();
  * change that made them, which are in the page by then (a list's row is made
  * before it is put in). An item inside an element with `role`, written by the
  * app, is in that one; the others are in the element that holds all of them
- * (one item: the element right around it), given `role`. Between a list and
- * its items, a <li>, <ul> or <ol> gets role="none", so the list's children
- * are its items.
+ * (one item: the element right around it; not a role="group", which is in the
+ * list, unless that is a form, #613), given `role`. Between a list and its
+ * items, a <li>, <ul> or <ol> gets role="none", so the list's children are its
+ * items.
  */
 export const listsOf = (key: object, items: () => Iterable<Element>, role: string, then?: (list: Element | null, item: Element) => void) =>
   due.has(key) ||
@@ -172,6 +173,7 @@ export const listsOf = (key: object, items: () => Iterable<Element>, role: strin
     const all = [...items()].filter((i) => i.parentElement);
     let common: Element | null = null;
     for (const i of all) if (!i.parentElement!.closest(sel)) for (common ??= i.parentElement; common && !common.contains(i); ) common = common.parentElement;
+    while (common?.getAttribute("role") === "group") common = common.parentElement!.localName === "form" ? null : common.parentElement;
     if (common?.hasAttribute("role") === false) common.setAttribute("role", role), made.set(key, common);
     for (const i of all) {
       const list = i.parentElement!.closest(sel);

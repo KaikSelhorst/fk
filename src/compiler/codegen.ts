@@ -52,10 +52,11 @@ const LIST_OF: Record<string, string> = { tab: "tablist", option: "listbox" };
  * browser gives them (`listsOf` in src/components/shared.ts), so the page is
  * right before it hydrates: an item inside an element with the role written
  * is in that one; the others of a signal are in the element that holds them
- * all, which gets the role; a <li>, <ul> or <ol> between a list and its items
- * gets role="none". An element with a spread is left as it is (its props are
- * known only as it renders), and so are items in other templates (a list's
- * rows): the browser gives theirs.
+ * all (past a role="group"), which gets the role; a <li>, <ul> or <ol> between
+ * a list and its items gets role="none". An element with a spread is left as it
+ * is (its props are known only as it renders), and so are items in other
+ * templates, or alone in this one (a list's row, `<li><button tab>`, #601: the
+ * others are not here to say which element holds them): the browser gives theirs.
  */
 function listRoles(root: ElementNode): Map<ElementNode, string> {
   const out = new Map<ElementNode, string>();
@@ -85,11 +86,14 @@ function listRoles(root: ElementNode): Map<ElementNode, string> {
       if (written === undefined) rest.push(up);
       else between(up, written);
     }
-    if (rest.length === 0) continue;
+    if (rest.length < 2) continue;
     let n = 0;
     while (n < rest[0]!.length && rest.every((up) => up[n] === rest[0]![n])) n++;
+    const group = (el: ElementNode) => { const r = roleOf(el); return r?.kind === "string" && r.value === "group"; };
+    const all = n;
+    while (n > 0 && group(rest[0]![n - 1]!)) n--;
     const list = rest[0]![n - 1];
-    if (list === undefined) continue;
+    if (list === undefined || (n < all && list.name === "form")) continue;
     if (open(list)) out.set(list, role);
     for (const up of rest) between(up, list);
   }

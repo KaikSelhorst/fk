@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `tab`, `option`: in a list's rows (`<li><button tab>`), or in a component with an element
+  around them, the arrow keys go through all of them on a page just loaded; the server's
+  HTML made each row a list of its own. (#601)
+- `combobox`, `listbox`: options all in one `role="group"` have their list, the element
+  around the group; it had no role, and the arrow keys did nothing. (#613)
+
 ## [0.58.0] - 2026-12-31
 
 186 issues (#400–#803), most of them in three places. What is for the server stays
