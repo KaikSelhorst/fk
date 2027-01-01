@@ -687,6 +687,36 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([prefs.value, $("d").open]).toEqual([false, false]);
   });
 
+  test("dialog, in a browser without closedby (Safari): only a click that begins and ends outside closes it, not a text selected and let go past its edge (#768)", async () => {
+    let proto: any = document.body;
+    while (!Object.hasOwn(proto, "closedBy")) proto = Object.getPrototypeOf(proto);
+    const was = Object.getOwnPropertyDescriptor(proto, "closedBy")!;
+    delete proto.closedBy;
+    try {
+      const open = signal(true);
+      await page(() => <main><dialog id="d" modal={open}><input id="name" value="Report" /></dialog></main>);
+      const d = $("d");
+      d.getBoundingClientRect = () => ({ left: 100, top: 100, right: 300, bottom: 200, width: 200, height: 100 });
+      // the press on `from`, the release at `x`: the browser sends the click to what holds both, the dialog
+      const drag = async (from: unknown, x0: number, x: number) => {
+        fire(from, "pointerdown", { clientX: x0, clientY: 150 });
+        fire(d, "click", { clientX: x, clientY: 150 });
+        await settle();
+        return open.value;
+      };
+      expect(await drag($("name"), 200, 60)).toBe(true);
+      expect(await drag(d, 110, 60)).toBe(true);
+      expect(await drag(d, 60, 150)).toBe(true);
+      d.setAttribute("closedby", "none");
+      expect(await drag(d, 60, 60)).toBe(true);
+      d.setAttribute("closedby", "any");
+      expect(await drag(d, 60, 60)).toBe(false);
+      expect(d.open).toBe(false);
+    } finally {
+      Object.defineProperty(proto, "closedBy", was);
+    }
+  });
+
   test("dialog: its heading names it each time it opens, one made again too; the name the app gave it is kept (#612)", async () => {
     const person = signal<{ name: string } | null>(null), own = signal(false), label = signal(false);
     await page(() => (

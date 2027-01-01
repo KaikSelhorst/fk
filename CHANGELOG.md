@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `modal`: in a browser without `closedby` (Safari), a text selected in a dialog with the mouse and
+  let go past its edge no longer closes it. (#768)
+
 ## [0.58.0] - 2026-12-31
 
 186 issues (#400–#803), most of them in three places. What is for the server stays
