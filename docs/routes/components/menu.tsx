@@ -173,7 +173,7 @@ export default () => {
             A <a href="/components/dialog">dialog</a>
           </b>{" "}
           written in the menu beside the item that <code>opens</code> it (the two in one component): the menu stays open under it, and closes
-          with it. One that opens later, once something has loaded, goes outside the menu, which is closed by then and hides what is in it.
+          with it. One that opens later, once something has loaded, is shown without the menu, which has closed by then.
         </li>
         <li>
           <b>An item chosen</b> closes the menu; a checkbox item stays, so several can be checked in a row.

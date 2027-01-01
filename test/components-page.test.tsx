@@ -2011,6 +2011,187 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([kept.value, shown("k"), active()]).toEqual([false, false, "alone"]);
   });
 
+  test("dialog: a function that asks twice in a row with one dialog: the second question stays, however long it waits before it (#774)", async () => {
+    const asking = signal(false);
+    const question = signal("");
+    let answer = (_: boolean) => {};
+    const ask = (text: string) => ((question.value = text), (asking.value = true), new Promise<boolean>((done) => (answer = done)));
+    const reply = (yes: boolean) => ((asking.value = false), answer(yes));
+    let remove = async () => {};
+    await page(() => (
+      <main>
+        <button id="b" onClick={() => remove()}>Delete…</button>
+        <dialog id="d" modal={asking}>
+          <h2>{question.value}</h2>
+          <button id="yes" onClick={() => reply(true)}>Yes</button>
+        </dialog>
+      </main>
+    ));
+    for (const waits of [0, 1, 2, 3, 4, 8, 20]) {
+      let said = "";
+      remove = async () => {
+        if (!(await ask("Delete it?"))) return;
+        for (let i = 0; i < waits; i++) await null;
+        if (await ask("Its files too?")) said = "deleted";
+      };
+      const now = () => [waits, $("d").matches(":modal"), asking.value, question.value, active(), said];
+      const after = async () => (await settle(), await Bun.sleep(2), await settle());
+      await tap($("b"));
+      await after();
+      expect(now()).toEqual([waits, true, true, "Delete it?", "yes", ""]);
+      await tap($("yes"));
+      await after();
+      expect(now()).toEqual([waits, true, true, "Its files too?", "yes", ""]);
+      await tap($("yes"));
+      await after();
+      expect(now()).toEqual([waits, false, false, "Its files too?", "b", "deleted"]);
+    }
+  });
+
+  test("dialog: one written in another opens over it, whichever signal is on first; with the other closed, not yet (#770)", async () => {
+    for (const how of ["both as the page is made", "the inner one first", "the outer one first", "the inner one alone"]) {
+      const [edit, sure, last] = [signal(false), signal(false), signal(false)];
+      if (how === "both as the page is made") edit.value = sure.value = last.value = true;
+      await page(() => (
+        <main>
+          <button id="b" opens={edit}>Edit</button>
+          <dialog id="edit" modal={edit}>
+            <input id="name" />
+            <section>
+              <dialog id="sure" modal={sure}><button id="no" closes={sure}>No</button><dialog id="last" modal={last}><button id="yes">Yes</button></dialog></dialog>
+            </section>
+          </dialog>
+        </main>
+      ));
+      const now = () => [how, ...["edit", "sure", "last"].map((id) => $(id).matches(":modal")), active()];
+      if (how === "the inner one first") (last.value = true), (sure.value = true), (edit.value = true);
+      if (how === "the outer one first") (edit.value = true), (sure.value = true), (last.value = true);
+      if (how === "the inner one alone") {
+        sure.value = true;
+        await settle();
+        // nothing yet, and the page answers; its signal stays on
+        expect([...now(), sure.value]).toEqual([how, false, false, false, "body", true]);
+        await tap($("b"));
+        await settle();
+        expect(now()).toEqual([how, true, true, false, "no"]);
+        last.value = true;
+      }
+      await settle();
+      expect(now()).toEqual([how, true, true, true, "yes"]);
+      last.value = false;
+      await settle();
+      expect(now()).toEqual([how, true, true, false, "no"]);
+      sure.value = false;
+      await settle();
+      expect(now().slice(0, 4)).toEqual([how, true, false, false]);
+      stop!(), host.remove();
+      await settle();
+    }
+  });
+
+  test("dialog: in a menu (or a submenu, a popover) that has closed, or is closing, it is seen, the menu not; closed, all is as it was (#723)", async () => {
+    const [help, about, more, info, sure, by] = [signal(false), signal<string | null>(null), signal(false), signal(false), signal(false), signal(false)];
+    await page(() => (
+      <main>
+        <button id="help" opens={help}>Help</button>
+        <div id="m" menu={help}>
+          <button id="docs">Docs</button>
+          <dialog id="d" modal={about} closedby="none"><p>{about.value}</p><button id="close" closes={about}>Close</button><dialog id="in" modal={sure}><button id="yes">Yes</button></dialog></dialog>
+          <dialog id="by" modal={by}><button id="bye">Bye</button></dialog>
+          <button id="more" opens={more}>More</button>
+          <div id="sub" menu={more}><button id="deep">Deep</button><dialog id="s" modal={info}><button id="ok" closes={info}>OK</button></dialog></div>
+        </div>
+      </main>
+    ));
+    const look = (id: string) => [shown(id), $(id).style.display ?? "", $(id).style.visibility ?? "", $(id).hasAttribute("data-closing")];
+    const none = [false, "", "", false], held = [false, "block", "hidden", false];
+    // the menu closed since
+    await tap($("help"));
+    await tap($("docs"));
+    await settle();
+    expect([help.value, look("m"), active()]).toEqual([false, none, "help"]);
+    about.value = "1.2.3";
+    await settle();
+    expect([$("d").open, $("d").style.visibility, look("m"), help.value, active()]).toEqual([true, "visible", held, false, "close"]);
+    await tap($("close"));
+    await settle();
+    expect([$("d").open, look("m"), help.value, active()]).toEqual([false, none, false, "help"]);
+    // its button opens it as before
+    await tap($("help"));
+    await settle();
+    expect([look("m"), active()]).toEqual([[true, "", "", false], "docs"]);
+    // in the middle of its exit: that ends there, and does not take the dialog with it
+    let end!: () => void;
+    const finished = new Promise<void>((r) => (end = r));
+    $("m").getAnimations = () => ($("m").hasAttribute("data-closing") ? [{ pending: true, timeline: {}, playState: "running", finished, finish() {}, effect: { getComputedTiming: () => ({ endTime: 1 }) } }] : []);
+    await tap($("docs"));
+    await settle();
+    expect([help.value, look("m")]).toEqual([false, [true, "", "", true]]);
+    about.value = "1.2.4";
+    await settle();
+    end();
+    await settle();
+    expect([$("d").open, look("m"), active()]).toEqual([true, held, "close"]);
+    // the menu opened by code meanwhile: seen once the dialog closes
+    help.value = true;
+    await settle();
+    expect([$("d").open, shown("m")]).toEqual([true, true]);
+    about.value = null;
+    await settle();
+    expect([$("d").open, look("m"), help.value]).toEqual([false, [true, "", "", false], true]);
+    delete $("m").getAnimations;
+    help.value = false;
+    await settle();
+    expect(look("m")).toEqual(none);
+    // another dialog in it, or beside it, meanwhile: the menu goes with the last one
+    for (const [second, id] of [[sure, "in"], [by, "by"]] as const)
+      for (const first of [false, true]) {
+        about.value = "1.2.5";
+        await settle();
+        second.value = true;
+        await settle();
+        expect([id, $("d").open, $(id).open, $(id).style.visibility, look("m")]).toEqual([id, true, true, "visible", held]);
+        if (first) about.value = null;
+        else second.value = false;
+        await settle();
+        // (the one inside goes with the outer one, #703)
+        const left = first ? id === "by" : true;
+        expect([id, first, $("d").open, $(id).open, look("m")]).toEqual([id, first, !first, first && left, left ? held : none]);
+        about.value = null;
+        second.value = false;
+        await settle();
+        expect([id, look("m")]).toEqual([id, none]);
+      }
+    // in a submenu: both
+    info.value = true;
+    await settle();
+    expect([$("s").open, look("m"), look("sub"), active()]).toEqual([true, held, held, "ok"]);
+    await key("Escape");
+    await settle();
+    expect([$("s").open, look("m"), look("sub"), help.value, more.value]).toEqual([false, none, none, false, false]);
+  });
+
+  test("dialog: in a menu that has closed, taken out of the page while it is open: the menu is seen as it opens again (#723)", async () => {
+    const [help, about, there] = [signal(false), signal(false), signal(true)];
+    await page(() => (
+      <main>
+        <button id="help" opens={help}>Help</button>
+        <div id="m" menu={help}>
+          <button id="docs">Docs</button>
+          {there.value && <dialog id="d" modal={about}><button id="close" closes={about}>Close</button></dialog>}
+        </div>
+      </main>
+    ));
+    about.value = true;
+    await settle();
+    expect([$("d").open, $("m").style.visibility]).toEqual([true, "hidden"]);
+    there.value = false;
+    await settle();
+    await tap($("help"));
+    await settle();
+    expect([$("d"), shown("m"), $("m").style.visibility ?? "", $("m").style.display ?? "", active()]).toEqual([null, true, "", "", "docs"]);
+  });
+
   test("dialogs of one signal: another opened while one's exit plays: that exit is played once, to its end (#600)", async () => {
     const which = signal<string | null>(null);
     const ends: (() => void)[] = [];

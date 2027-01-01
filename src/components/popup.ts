@@ -104,6 +104,10 @@ type Moving = HTMLElement & {
   $x?: () => void;
   /** Its signal off, if it is what holds it open. */
   $c?: () => void;
+  /** A dialog's: opens it, if its signal is on. */
+  $s?: () => void;
+  /** A dialog's: the closed popovers laid out while it is open (see under). */
+  $u?: Moving[];
   /** What the focus goes back to once it closes (see opened); `$b` is its button, the last one tied. */
   $r?: HTMLElement;
 };
@@ -209,6 +213,28 @@ const inside = (el: Element, now?: true) => {
   for (const d of el.querySelectorAll<Moving & HTMLDialogElement>("dialog:modal")) now ? d.close() : d.$c?.();
 };
 
+/**
+ * The dialog `d` opens in a popover that has closed, or is closing (a menu's, its item opening this once something
+ * has loaded): the browser draws nothing of a closed popover, and it would be open, modal and unseen. Until it closes,
+ * that popover is laid out, itself unseen: closed all the same, and out of the page's flow (#723).
+ */
+const under = (d: Moving) => {
+  d.$u = [];
+  for (let p: Moving | null | undefined = d; (p = p.parentElement?.closest<Moving>("[popover]")); ) {
+    if (p.matches(":popover-open:not([data-closing])")) continue;
+    // its exit ends here
+    if (p.$x) p.$x(), p.hidePopover(), p.removeAttribute("data-closing");
+    p.style.display = "block";
+    p.style.visibility = "hidden";
+    d.style.visibility = "visible";
+    d.$u.push(p);
+  }
+};
+/** `d` closed, or gone from the page: what was laid out for it as it was, unless for another dialog too. */
+const over = (d: Moving) => {
+  for (const p of d.$u ?? []) if (!p.querySelector("dialog:modal")) p.style.display = p.style.visibility = "";
+};
+
 /** `modal={signal}` (compiled): a modal <dialog> while the signal holds its `value`; Esc, a click outside and `close()` turn it off. */
 export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   if (tied(d, "modal")) return;
@@ -227,7 +253,10 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   // button that opened it is a menu's item, in a popover closed since), to where that popover gives it
   // back (#100), or the one that one is in: a submenu's (#606); a dialog this one took the place of, too
   d.addEventListener("close", () => {
+    // (the event comes in a task of its own: open again by then, it is about before, #774)
+    if (d.open) return;
     inside(d, true);
+    over(d);
     // (gone, another dialog of its signal and value made in its place: the signal is that one's, #353)
     if ((targets.get(s)?.get(now(value))?.el ?? d) === d) close();
     const a = document.activeElement;
@@ -244,18 +273,27 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
     });
   /** The heading's id fk named it by; null, none yet. */
   let named: string | null = null;
+  let asked = false;
   const show = () => {
     if (!on(s, value, false)) return;
     if (d.open) return void again(d);
     // made with its signal on: open once it is in the page (the change that made it puts it in)
     if (!d.isConnected) return void queueMicrotask(() => d.isConnected && show());
+    // written in a dialog that is closed: it opens once that one has, over it (#770). It would be modal and unseen, or
+    // under it. (As the page is made, that one is tied after this one)
+    const around = d.parentElement?.closest<Moving>("dialog:not([open])");
+    if (around?.$s) return;
+    if (around && !asked) return void ((asked = true), queueMicrotask(show));
     // its first heading names it, unless the app named it; one made again since (its content behind a condition), too (#612)
     const h = d.getAttribute("aria-labelledby") !== named || d.hasAttribute("aria-label") ? null : d.querySelector("h1,h2,h3,h4,h5,h6");
     if (h !== null) d.setAttribute("aria-labelledby", (named = idOf(h)));
     opened(d, t);
+    under(d);
     d.showModal();
     enter(d);
+    for (const i of d.querySelectorAll<Moving>("dialog:not([open])")) i.$s?.();
   };
+  (d as Moving).$s = show;
   effect(() => {
     if (on(s, value)) return show();
     if (!d.open) return;
@@ -263,7 +301,7 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
     shut(d, () => on(s, value, false), () => d.close());
   });
   onCleanup(() => {
-    if (d.open) goes(d, () => d.close());
+    if (d.open) goes(d, () => (d.close(), over(d)));
   });
 }
 
